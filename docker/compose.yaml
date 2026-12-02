@@ -1,0 +1,43 @@
+# Local stack for the Enterprise Healthcare Lakehouse.
+# Run from the repository root:
+#   docker compose -f docker/compose.yaml --profile spark build spark
+#   docker compose -f docker/compose.yaml --profile spark run --rm spark python3.11 scripts/spark_smoke_test.py
+#
+# Port 5435 is used because 5432-5434 belong to other local projects.
+# Ports are bound to 127.0.0.1 only, so nothing is exposed to the network.
+
+name: omop-lakehouse
+
+services:
+
+  omop-postgres:
+    image: postgres:16
+    container_name: omop-postgres
+    env_file:
+      - path: ../.env
+        required: false
+    ports:
+      - "127.0.0.1:5435:5432"
+    volumes:
+      - omop_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    mem_limit: 4g
+    restart: unless-stopped
+
+  spark:
+    profiles: ["spark"]
+    build:
+      context: ..
+      dockerfile: docker/spark/Dockerfile
+    image: omop-spark:3.5.6-py3.11
+    working_dir: /workspace
+    volumes:
+      - ..:/workspace
+    mem_limit: 6g
+
+volumes:
+  omop_pgdata:

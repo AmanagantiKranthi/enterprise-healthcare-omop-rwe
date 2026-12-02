@@ -1,5 +1,5 @@
-# Week 1 runtime dependencies (pinned). Install into .venv only:
+# Host tooling dependencies for .venv (Python 3.12), pinned:
 #   .\.venv\Scripts\python.exe -m pip install -r requirements.txt
-# PySpark 3.5.x is added in a later step together with a project-scoped JDK 17.
+# Spark dependencies live in docker/spark/requirements-spark.txt (Python 3.11 container).
 PyYAML==6.0.2
 duckdb==1.1.3

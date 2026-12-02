@@ -16,6 +16,7 @@ AWS deployment path (S3, Glue, Glue Data Catalog, Redshift, Terraform).
 | Open-dataset download with SHA-256 verification | Yes | Yes: 5 sources, 0 checksum mismatches | Yes | — | `scripts/fetch_sources.py` |
 | Source validation and row counts | Yes | Yes: 8 of 8 reference counts match | Yes | — | `docs/evidence/source_row_counts.md` |
 | MIMIC raw demo vs OHDSI OMOP demo patient overlap | Yes | Yes: 100 / 100 / 100 identical | Yes | — | `docs/evidence/mimic_patient_overlap.md` |
+| Spark runtime in Docker (Python 3.11, Spark 3.5.6, Java 17; Glue 5.1 versions) | Yes | Yes: smoke test 5/5 | Yes | — | `docker/spark/Dockerfile`, `scripts/spark_smoke_test.py`, ADR-003 |
 | Bronze ingestion | No | — | — | — | — |
 | Source-to-target mapping (STCM) | No | — | — | — | — |
 | OMOP CDM v5.4 ETL (MIMIC-IV demo) | No | — | — | — | — |

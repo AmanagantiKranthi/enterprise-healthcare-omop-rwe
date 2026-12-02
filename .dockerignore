@@ -1,0 +1,9 @@
+# Keep the Docker build context small: the Spark image needs only docker/spark/.
+data/
+vocab/
+.venv/
+.git/
+**/__pycache__/
+*.zip
+*.parquet
+*.csv.gz
