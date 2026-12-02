@@ -11,3 +11,7 @@ Appended by `scripts/apply_cdm_ddl.py`. Times are UTC.
 | 2026-12-02T13:45:46+00:00 | tables | cdm_synthea | ran | 29 | 0.21 | 29/29 objects present |
 | 2026-12-02T13:45:46+00:00 | tables | ref_synthea27nj | ran | 39 | 0.23 | 39/39 objects present |
 | 2026-12-02T13:45:46+00:00 | tables | ref_mimic_omop | ran | 37 | 0.22 | 37/37 objects present |
+| 2026-12-02T18:44:10+00:00 | primary_keys | ref_synthea27nj | ran | 28 | 0.31 | 28/28 objects present |
+| 2026-12-02T18:48:25+00:00 | indices | ref_synthea27nj | ran | 102 | 1.86 | 70/70 objects present |
+| 2026-12-02T18:48:30+00:00 | foreign_keys | ref_synthea27nj | ran | 178 | 0.16 | 178/178 objects present (created NOT VALID) |
+| 2026-12-02T18:48:30+00:00 | validate_fks | ref_synthea27nj | ran | 178 | 0.28 | 136/178 validated; 42 left NOT VALID (orphans in source data) |

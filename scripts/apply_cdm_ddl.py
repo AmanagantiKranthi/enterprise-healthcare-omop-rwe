@@ -9,6 +9,12 @@ Every step is idempotent:
   - none exist                              -> the step's SQL runs in ONE transaction
   - some exist                              -> stop with an error (unknown partial state)
 
+Foreign keys follow the schema's `foreign_key_policy` in config/cdm/schemas.yaml:
+  - strict (default)          -> the official FK script runs as-is; any orphan row fails the whole step
+  - not_valid_then_validate   -> every FK is created NOT VALID (enforced for new writes, existing rows
+                                 not checked), then each FK is VALIDATEd on its own; FKs with orphans
+                                 stay NOT VALID. Used only for third-party reference datasets.
+
 Each run appends to docs/evidence/cdm_ddl_execution_log.md.
 
 Usage (repository root):
@@ -82,9 +88,37 @@ def log(step: str, schema: str, action: str, statements: int, seconds: float, de
         handle.write(f"| {stamp} | {step} | {schema} | {action} | {statements} | {seconds:.2f} | {detail} |\n")
 
 
-def run_step(step: str, schema: str) -> bool:
+NOT_VALID = "not_valid_then_validate"
+FK_END = re.compile(r"(REFERENCES \w+\.\w+ \(\w+\));")
+
+
+def validate_foreign_keys(schema: str) -> tuple[int, int]:
+    """VALIDATE every NOT VALID FK of the schema, each on its own; return (validated, total) after."""
+    s = _pg.check_identifier(schema)
+    _pg.query_script(f"""
+DO $$
+DECLARE r record;
+BEGIN
+  FOR r IN SELECT k.conname, k.conrelid::regclass::text AS tbl
+           FROM pg_constraint k JOIN pg_namespace n ON n.oid = k.connamespace
+           WHERE n.nspname = '{s}' AND k.contype = 'f' AND NOT k.convalidated ORDER BY k.conname LOOP
+    BEGIN
+      EXECUTE format('ALTER TABLE %s VALIDATE CONSTRAINT %I', r.tbl, r.conname);
+    EXCEPTION WHEN foreign_key_violation THEN
+      NULL;  -- orphans in the data: this FK stays NOT VALID
+    END;
+  END LOOP;
+END $$;""")
+    total, validated = _pg.query(
+        "SELECT count(*), count(*) FILTER (WHERE k.convalidated) FROM pg_constraint k "
+        f"JOIN pg_namespace n ON n.oid = k.connamespace WHERE n.nspname = '{s}' AND k.contype = 'f'")[0]
+    return int(validated), int(total)
+
+
+def run_step(step: str, schema: str, fk_policy: str = "strict") -> bool:
     path = RENDERED / schema / STEP_FILES[step]
     text = path.read_text(encoding="utf-8")
+    not_valid = step == "foreign_keys" and fk_policy == NOT_VALID
     expected = {n.lower() for n in NAME_PATTERNS[step].findall(text)}
     statements = len(re.findall(r";\s*$", text, re.M))
 
@@ -99,6 +133,8 @@ def run_step(step: str, schema: str) -> bool:
     if have == expected:
         print(f"SKIPPED  {step:<13} {schema:<16} all {len(expected)} objects already exist")
         log(step, schema, "skipped", statements, 0, f"all {len(expected)} objects exist")
+        if not_valid:
+            report_validation(schema)
         return True
     if have:
         msg = f"partial state: {len(have)} of {len(expected)} objects exist"
@@ -107,10 +143,19 @@ def run_step(step: str, schema: str) -> bool:
         return False
 
     start = time.perf_counter()
-    result = _pg.run_file(path)
+    if not_valid:
+        sql, count = FK_END.subn(r"\1 NOT VALID;", text)
+        if count != len(expected):
+            print(f"FAIL     {step:<13} {schema:<16} NOT VALID rewrite matched {count} of {len(expected)}")
+            return False
+        result = _pg.run_sql(sql)
+    else:
+        result = _pg.run_file(path)
     seconds = time.perf_counter() - start
     if result.returncode != 0:
         error = (result.stderr or result.stdout).strip().splitlines()[-1:] or ["unknown error"]
+        # PostgreSQL DETAIL lines carry key values, e.g. Key (person_id)=(123); keep them out of logs
+        error = [re.sub(r"=\([^)]*\)", "=(value not logged)", error[0])]
         print(f"FAIL     {step:<13} {schema:<16} {error[0]}")
         log(step, schema, "FAILED (rolled back)", statements, seconds, error[0])
         return False
@@ -119,8 +164,19 @@ def run_step(step: str, schema: str) -> bool:
     status = "OK" if ok else "FAIL"
     print(f"{status:<8} {step:<13} {schema:<16} {len(after)}/{len(expected)} objects, {statements} statements, {seconds:.2f}s")
     log(step, schema, "ran" if ok else "FAILED (verification)", statements, seconds,
-        f"{len(after)}/{len(expected)} objects present")
+        f"{len(after)}/{len(expected)} objects present" + (" (created NOT VALID)" if not_valid else ""))
+    if ok and not_valid:
+        report_validation(schema)
     return ok
+
+
+def report_validation(schema: str) -> None:
+    start = time.perf_counter()
+    validated, total = validate_foreign_keys(schema)
+    seconds = time.perf_counter() - start
+    detail = f"{validated}/{total} validated; {total - validated} left NOT VALID (orphans in source data)"
+    print(f"{'INFO':<8} {'validate_fks':<13} {schema:<16} {detail}, {seconds:.2f}s")
+    log("validate_fks", schema, "ran", total, seconds, detail)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -150,7 +206,8 @@ def main(argv: list[str] | None = None) -> int:
     if unknown:
         print(f"No DDL for schema(s): {', '.join(unknown)}", file=sys.stderr)
         return 2
-    results = [run_step(args.step, schema) for schema in targets]
+    results = [run_step(args.step, schema, config[schema].get("foreign_key_policy", "strict"))
+               for schema in targets]
     print(f"\nDone: {sum(results)} ok, {len(results) - sum(results)} failed. Log -> {LOG.relative_to(REPO_ROOT)}")
     return 0 if all(results) else 1
 

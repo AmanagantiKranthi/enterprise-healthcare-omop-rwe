@@ -38,6 +38,18 @@ services:
       dockerfile: docker/spark/Dockerfile
     image: omop-spark:3.5.6-py3.11
     working_dir: /workspace
+    # Database credentials for Spark JDBC come from ../.env (never from Git).
+    env_file:
+      - path: ../.env
+        required: false
+    # Inside the compose network PostgreSQL is omop-postgres:5432 (5435 is only the host-side port).
+    environment:
+      POSTGRES_HOST: omop-postgres
+      POSTGRES_PORT: "5432"
+      TZ: UTC
+    depends_on:
+      omop-postgres:
+        condition: service_healthy
     volumes:
       - ..:/workspace
     mem_limit: 6g

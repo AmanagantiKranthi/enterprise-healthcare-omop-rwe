@@ -52,6 +52,22 @@ schemas:
     purpose: Pre-converted OMOP CDM 5.4 reference (OHDSI Eunomia Synthea27Nj); validation only, not built by this project
     cdm_version: "5.4"
     table_set: all
+    # Third-party data with an incomplete vocabulary subset (42 of 178 FKs have orphans, see
+    # docs/evidence/ref_synthea27nj_validation.md). Policy: create every FK as
+    # NOT VALID, then VALIDATE each one that has no orphans (option A, chosen 2026-12-03). The data is
+    # documented, never repaired.
+    # Our own cdm_* schemas use the default policy: all FKs must validate.
+    foreign_key_policy: not_valid_then_validate
+    # Loaded by scripts/load_reference_cdm.py; reconciled by scripts/validate_reference_cdm.py.
+    load_from:
+      source_id: eunomia_synthea27nj
+      format: parquet
+      path: data/landing/eunomia_synthea27nj/_unzipped/Synthea27NjParquet_5.4/Synthea27NjParquet
+      archive: data/landing/eunomia_synthea27nj/Synthea27NjParquet_5.4.zip
+      week1_manifest: data/landing/_manifests/eunomia_synthea27nj.json
+      week1_rowcounts: data/landing/_manifests/eunomia_synthea27nj.rowcounts.json
+      parquet_container: Synthea27NjParquet_5.4
+      csv_container: Synthea27Nj_5.4
 
   ref_mimic_omop:
     purpose: Pre-converted OMOP CDM 5.3.1 reference (OHDSI MIMIC demo OMOP 0.9); NOT a CDM 5.4 dataset; reconciliation only

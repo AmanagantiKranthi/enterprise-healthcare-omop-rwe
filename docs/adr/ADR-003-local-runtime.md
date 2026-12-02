@@ -42,3 +42,17 @@ Options considered: (1) slim project Docker image, (2) official AWS Glue 5.0 ima
 ## Open item
 
 Before AWS deployment, an ADR compares Glue 5.1 and Glue 6.0 (Python, Spark, PySpark, Java).
+
+## Update 2026-12-03: PostgreSQL JDBC driver and Spark-to-PostgreSQL access
+
+- The image now contains pgJDBC 42.7.10 at `/opt/spark-jars/postgresql-42.7.10.jar`, downloaded from the
+  pgJDBC GitHub release and pinned with
+  `ADD --checksum=sha256:cab1cd67cfa25c25de4348e532298028288a877ba01c77d1619fe45416193387`.
+- Second source: the SHA-1 of the pinned bytes, `35100a3f0899551e27af8fed4a3414619a4663b3`, equals the
+  `.sha1` file Maven Central publishes for `org.postgresql:postgresql:42.7.10` (checked on the project
+  machine on 2026-12-02).
+- Build finding: `ADD --chmod=644` created the missing `/opt/spark-jars` folder with mode 644, so the
+  non-root `spark` user could not read the jar. The folder is now created with mode 755 first.
+- Compose `spark` service: credentials from `../.env`, PostgreSQL at `omop-postgres:5432` on the compose
+  network, `TZ=UTC`, and it waits for PostgreSQL to be healthy.
+- Smoke test after the change: PASS 5/5 (Python 3.11, Spark 3.5.6, Java 17.0.21.1).

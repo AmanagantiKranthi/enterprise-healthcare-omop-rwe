@@ -28,6 +28,19 @@ RUN apt-get update \
 COPY docker/spark/requirements-spark.txt /tmp/requirements-spark.txt
 RUN pip install --no-cache-dir -r /tmp/requirements-spark.txt
 
+# Create the jar folder first with mode 755: when ADD --chmod creates a missing parent folder,
+# BuildKit gives the folder the same 644 mode, which a non-root user cannot enter (found 2026-12-02).
+RUN mkdir -p -m 755 /opt/spark-jars
+
+# PostgreSQL JDBC driver (pgJDBC 42.7.10, BSD-2-Clause) for Spark -> PostgreSQL loads.
+# Pinned by SHA-256: the build stops if the downloaded bytes differ. SHA-1 of the same bytes is
+# 35100a3f0899551e27af8fed4a3414619a4663b3, for comparison with the .sha1 Maven Central publishes for
+# org.postgresql:postgresql:42.7.10.
+ADD --checksum=sha256:cab1cd67cfa25c25de4348e532298028288a877ba01c77d1619fe45416193387 --chmod=644 \
+    https://github.com/pgjdbc/pgjdbc/releases/download/REL42.7.10/postgresql-42.7.10.jar \
+    /opt/spark-jars/postgresql-42.7.10.jar
+ENV OMOP_JDBC_JAR=/opt/spark-jars/postgresql-42.7.10.jar
+
 # Run as a non-root user.
 RUN useradd --create-home --uid 1000 spark
 USER spark

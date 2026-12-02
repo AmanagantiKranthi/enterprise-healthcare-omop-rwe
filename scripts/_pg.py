@@ -61,10 +61,28 @@ def run_file(path: Path) -> subprocess.CompletedProcess[str]:
     return subprocess.run(command, capture_output=True, text=True, encoding="utf-8")
 
 
+def run_sql(sql: str) -> subprocess.CompletedProcess:
+    """Run SQL text sent on stdin in one transaction; stop at the first error (like run_file)."""
+    command = _base_command() + ["-v", "ON_ERROR_STOP=1", "--single-transaction", "-q", "-f", "-"]
+    return subprocess.run(command, input=sql, capture_output=True, text=True, encoding="utf-8")
+
+
 def query(sql: str) -> list[list[str]]:
     """Run one query; return rows as lists of strings (unaligned, tab-separated)."""
     command = _base_command() + ["-v", "ON_ERROR_STOP=1", "-At", "-F", "\t", "-c", sql]
     result = subprocess.run(command, capture_output=True, text=True, encoding="utf-8")
+    if result.returncode != 0:
+        raise RuntimeError(result.stderr.strip() or "psql failed")
+    return [line.split("\t") for line in result.stdout.splitlines() if line]
+
+
+def query_script(sql: str) -> list[list[str]]:
+    """Like query(), but the SQL goes to psql on stdin, so it can be longer than a Windows command line.
+
+    NULL is returned as the string '\\N' so it cannot be confused with an empty string.
+    """
+    command = _base_command() + ["-v", "ON_ERROR_STOP=1", "-At", "-F", "\t", "-P", "null=\\N", "-f", "-"]
+    result = subprocess.run(command, input=sql, capture_output=True, text=True, encoding="utf-8")
     if result.returncode != 0:
         raise RuntimeError(result.stderr.strip() or "psql failed")
     return [line.split("\t") for line in result.stdout.splitlines() if line]
