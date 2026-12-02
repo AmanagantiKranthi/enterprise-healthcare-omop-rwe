@@ -3,3 +3,4 @@
 # Spark dependencies live in docker/spark/requirements-spark.txt (Python 3.11 container).
 PyYAML==6.0.2
 duckdb==1.1.3
+openpyxl==3.1.5

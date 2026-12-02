@@ -462,7 +462,7 @@ def main(argv: list[str] | None = None) -> int:
     head += [f"| {c} | {r} | {d} |" for c, r, d, _ in summary] + [""]
     EVIDENCE.mkdir(parents=True, exist_ok=True)
     report = EVIDENCE / f"{schema}_validation.md"
-    report.write_text("\n".join(head + sections) + "\n", encoding="utf-8")
+    report.write_text("\n".join(head + sections) + "\n", encoding="utf-8", newline="\n")
 
     for c, r, d, _ in summary:
         print(f"{r:<20} {c:<26} {d}")

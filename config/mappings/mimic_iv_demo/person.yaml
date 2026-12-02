@@ -1,0 +1,100 @@
+# Source-to-target mapping (STM): MIMIC-IV Demo 2.2 -> OMOP CDM 5.4 PERSON
+# Validated by scripts/validate_mapping_specs.py against the DDL, the staging schema and the vocabulary.
+spec: person
+source: mimic_iv_demo
+status: draft                       # draft -> reviewed -> implemented (Week 3) -> tested
+version: 0.1.0
+target: {cdm_version: "5.4", schema: cdm_mimic, table: person}
+grain: one row per src_mimic.patients.subject_id
+source_tables:
+  patients: [subject_id, gender, anchor_age, anchor_year]
+  admissions: [subject_id, admittime, race]
+references:
+  - "OHDSI/MIMIC etl/etl/cdm_person.sql @ d209ed37bcc533a69923dfd413fb15d53a6dad58"
+  - "OHDSI/MIMIC custom_mapping_csv/gcpt_per_ethnicity.csv @ d209ed37bcc533a69923dfd413fb15d53a6dad58"
+profiling: "WhiteRabbit 2026-12-03: patients 100 rows, subject_id 100 distinct, gender 2 distinct, dod 69% empty; admissions race 14 distinct"
+
+fields:
+  person_id:
+    rule: CAST(patients.subject_id AS integer)
+    note: "Deterministic (decision P-1). subject_id is an 8-digit integer and fits OMOP integer."
+  gender_concept_id:
+    rule: lookup gender on patients.gender; unmapped -> 0
+  year_of_birth:
+    rule: CAST(patients.anchor_year AS integer) - CAST(patients.anchor_age AS integer)
+    note: "MIMIC shifts dates into the future and caps anchor_age for patients over 89 (decision P-2)."
+  month_of_birth: {rule: "NULL (not in source)"}
+  day_of_birth: {rule: "NULL (not in source)"}
+  birth_datetime: {rule: "NULL (not in source)"}
+  race_concept_id:
+    rule: lookup race on first_admission_race; unmapped or Hispanic-only -> 0
+  ethnicity_concept_id:
+    rule: lookup ethnicity on first_admission_race; unmapped -> 0
+  location_id: {rule: "NULL"}
+  provider_id: {rule: "NULL"}
+  care_site_id: {rule: "NULL"}
+  person_source_value: {rule: patients.subject_id}
+  gender_source_value: {rule: patients.gender}
+  gender_source_concept_id: {rule: "0 (no source vocabulary for gender codes)"}
+  race_source_value: {rule: first_admission_race}
+  race_source_concept_id: {rule: "0"}
+  ethnicity_source_value: {rule: first_admission_race}
+  ethnicity_source_concept_id: {rule: "0"}
+
+derived:
+  first_admission_race: >-
+    admissions.race of the subject's earliest admission (ORDER BY admittime, hadm_id); NULL if the subject has
+    no admission. Same rule as the OHDSI reference (FIRST_VALUE ... ORDER BY admittime).
+
+lookups:
+  gender:
+    source: patients.gender
+    match: equals
+    values:
+      - {source_value: F, concept_id: 8532, domain: Gender}
+      - {source_value: M, concept_id: 8507, domain: Gender}
+  race:
+    source: admissions.race
+    match: prefix                    # MIMIC-IV 2.2 race values are 'GROUP' or 'GROUP - DETAIL'
+    values:
+      - {source_value: WHITE, concept_id: 8527, domain: Race}
+      - {source_value: BLACK, concept_id: 8516, domain: Race}
+      - {source_value: ASIAN, concept_id: 8515, domain: Race}
+      - {source_value: AMERICAN INDIAN, concept_id: 8657, domain: Race}
+      - {source_value: NATIVE HAWAIIAN, concept_id: 8557, domain: Race}
+    unmapped_to_zero: [HISPANIC, SOUTH AMERICAN, PORTUGUESE, MULTIPLE RACE, OTHER, UNKNOWN, UNABLE TO OBTAIN, PATIENT DECLINED]
+    note: "PORTUGUESE is a nationality, not a race category: not inferred."
+  ethnicity:
+    source: admissions.race
+    match: prefix
+    values:
+      - {source_value: HISPANIC, concept_id: 38003563, domain: Ethnicity}
+      - {source_value: SOUTH AMERICAN, concept_id: 38003563, domain: Ethnicity}
+    otherwise: 0                     # any other race value says nothing about ethnicity (decision P-3)
+
+decisions:
+  - id: P-1
+    topic: person_id
+    choice: person_id = subject_id
+    why: >-
+      Deterministic keys make reloads idempotent and every CDM row traceable to the source. The OHDSI reference
+      uses FARM_FINGERPRINT(GENERATE_UUID()), which changes on every run and does not fit OMOP integer.
+  - id: P-2
+    topic: shifted dates
+    choice: keep MIMIC's de-identification date shift; do not try to reverse it
+    why: >-
+      Year of birth and all dates lie in the 2100s. DataQualityDashboard plausibility checks on future dates
+      are expected to fail and will be documented as a known source property.
+  - id: P-3
+    topic: race and ethnicity from one source field
+    choice: >-
+      MIMIC-IV 2.2 records one 'race' field (the reference ETL was written for the older 'ethnicity' column).
+      Hispanic/Latino and South American values set ethnicity_concept_id; race_concept_id stays 0 for them.
+      Ethnicity is 0 (not 'Not Hispanic') when the source does not say, because absence is not a statement.
+
+quality_checks:
+  - person_id unique and not NULL
+  - rows = distinct patients.subject_id (100 in the demo)
+  - gender_concept_id in (8507, 8532, 0); report the share of 0
+  - year_of_birth not NULL
+  - race and ethnicity mapping rate reported per source value

@@ -67,6 +67,33 @@ def run_sql(sql: str) -> subprocess.CompletedProcess:
     return subprocess.run(command, input=sql, capture_output=True, text=True, encoding="utf-8")
 
 
+def copy_stream(sql_before: str, data, sql_after: str = "") -> subprocess.CompletedProcess:
+    """Run `sql_before` (ending with COPY ... FROM STDIN), stream `data` (a binary file object) as the
+    COPY input, then `sql_after`, all in one transaction. Nothing is written to a temporary file."""
+    command = _base_command() + ["-v", "ON_ERROR_STOP=1", "--single-transaction", "-q", "-f", "-"]
+    with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                          stderr=subprocess.PIPE) as proc:
+        try:
+            proc.stdin.write(sql_before.encode("utf-8") + b"\n")
+            newline, last = None, b"\n"
+            for block in iter(lambda: data.read(1 << 20), b""):
+                if newline is None and b"\n" in block:  # PostgreSQL rejects mixed line endings in COPY
+                    newline = b"\r\n" if block[block.index(b"\n") - 1:block.index(b"\n")] == b"\r" else b"\n"
+                proc.stdin.write(block)
+                last = block[-1:]
+            newline = newline or b"\n"
+            # end-of-data marker on its own line, same line ending as the data, no blank line before it
+            proc.stdin.write((b"" if last == b"\n" else newline) + b"\\." + newline
+                             + sql_after.encode("utf-8") + b"\n")
+            proc.stdin.close()
+        except BrokenPipeError:
+            pass  # psql stopped early (an error); its stderr says why
+        stdout, stderr = proc.stdout.read(), proc.stderr.read()
+        proc.wait()
+    return subprocess.CompletedProcess(command, proc.returncode,
+                                       stdout.decode("utf-8", "replace"), stderr.decode("utf-8", "replace"))
+
+
 def query(sql: str) -> list[list[str]]:
     """Run one query; return rows as lists of strings (unaligned, tab-separated)."""
     command = _base_command() + ["-v", "ON_ERROR_STOP=1", "-At", "-F", "\t", "-c", sql]

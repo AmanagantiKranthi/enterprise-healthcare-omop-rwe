@@ -1,0 +1,118 @@
+# Source-to-target mapping (STM): MIMIC-IV Demo 2.2 -> OMOP CDM 5.4 VISIT_OCCURRENCE
+spec: visit_occurrence
+source: mimic_iv_demo
+status: draft
+version: 0.1.0
+target: {cdm_version: "5.4", schema: cdm_mimic, table: visit_occurrence}
+grain: one row per src_mimic.admissions.hadm_id (hospital admission)
+source_tables:
+  admissions: [subject_id, hadm_id, admittime, dischtime, edregtime, admission_type, admission_location,
+               discharge_location]
+references:
+  - "OHDSI/MIMIC etl/etl/lk_vis_part_1.sql, cdm_visit_occurrence.sql @ d209ed37bcc533a69923dfd413fb15d53a6dad58"
+  - "OHDSI/MIMIC custom_mapping_csv/gcpt_vis_admission.csv @ d209ed37bcc533a69923dfd413fb15d53a6dad58"
+profiling: >-
+  WhiteRabbit 2026-12-03: admissions 275 rows, hadm_id 275 distinct, 100 subjects; edregtime 33.8% empty;
+  admission_type 9 distinct; admission_location 10; discharge_location 11 (15.3% empty)
+scope_note: >-
+  Hospital admissions only. Emergency-department visits without an admission and transfers without hadm_id
+  (4.5% of transfers) are out of scope for this first spec (the OHDSI reference adds them as extra visits).
+
+fields:
+  visit_occurrence_id:
+    rule: CAST(admissions.hadm_id AS integer)
+    note: "Deterministic (decision V-1). hadm_id is an 8-digit integer."
+  person_id: {rule: "CAST(admissions.subject_id AS integer) (= person.person_id)"}
+  visit_concept_id:
+    rule: visit_class (see derived); unmapped -> 0
+  visit_start_date: {rule: CAST(visit_start AS date)}
+  visit_start_datetime: {rule: visit_start}
+  visit_end_date: {rule: CAST(admissions.dischtime AS date)}
+  visit_end_datetime: {rule: CAST(admissions.dischtime AS timestamp)}
+  visit_type_concept_id:
+    rule: constant
+    concept: {concept_id: 32817, domain: Type Concept, name_hint: EHR}
+  provider_id: {rule: "NULL (provider table not built yet; admissions.admit_provider_id kept for later)"}
+  care_site_id: {rule: "NULL (care_site not built yet)"}
+  visit_source_value: {rule: admissions.admission_type}
+  visit_source_concept_id: {rule: "0 (no source vocabulary for MIMIC admission types)"}
+  admitted_from_concept_id:
+    rule: lookup admitted_from on admissions.admission_location; NULL if source NULL; unmapped -> 0
+  admitted_from_source_value: {rule: admissions.admission_location}
+  discharged_to_concept_id:
+    rule: lookup discharged_to on admissions.discharge_location; NULL if source NULL; unmapped -> 0
+  discharged_to_source_value: {rule: admissions.discharge_location}
+  preceding_visit_occurrence_id:
+    rule: LAG(visit_occurrence_id) OVER (PARTITION BY person_id ORDER BY visit_start_datetime, visit_occurrence_id)
+
+derived:
+  visit_start: >-
+    LEAST(CAST(edregtime AS timestamp), CAST(admittime AS timestamp)): an admission that came through the
+    emergency department starts at ED registration (same as the OHDSI reference).
+  visit_class: >-
+    9201 Inpatient Visit; 262 Emergency Room and Inpatient Visit when edregtime is not NULL (decision V-2).
+
+concepts:
+  inpatient: {concept_id: 9201, domain: Visit, name_hint: Inpatient Visit}
+  er_and_inpatient: {concept_id: 262, domain: Visit, name_hint: Emergency Room and Inpatient Visit}
+
+lookups:
+  admitted_from:
+    source: admissions.admission_location
+    match: equals
+    reference: OHDSI gcpt_vis_admission.csv (mimiciv_vis_admission_location)
+    values:
+      - {source_value: AMBULATORY SURGERY TRANSFER, concept_id: 8883, domain: Visit}
+      - {source_value: CLINIC REFERRAL, concept_id: 38004207, domain: Visit}
+      - {source_value: EMERGENCY ROOM, concept_id: 8870, domain: Visit}
+      - {source_value: INTERNAL TRANSFER TO OR FROM PSYCH, concept_id: 8971, domain: Visit}
+      - {source_value: PHYSICIAN REFERRAL, concept_id: 38004207, domain: Visit}
+      - {source_value: TRANSFER FROM HOSPITAL, concept_id: 8717, domain: Visit}
+      - {source_value: TRANSFER FROM SKILLED NURSING FACILITY, concept_id: 8863, domain: Visit}
+    unmapped_to_zero: [INFORMATION NOT AVAILABLE, PACU, PROCEDURE SITE, WALK-IN/SELF REFERRAL]
+    reference_candidates:          # reference targets held back until the validator shows their domain
+      - {source_value: PACU, concept_id: 4134563}
+      - {source_value: INFORMATION NOT AVAILABLE, concept_id: 21498751}
+  discharged_to:
+    source: admissions.discharge_location
+    match: equals
+    reference: OHDSI gcpt_vis_admission.csv (mimiciv_vis_discharge_location)
+    values:
+      - {source_value: ACUTE HOSPITAL, concept_id: 38004279, domain: Visit}
+      - {source_value: ASSISTED LIVING, concept_id: 8615, domain: Visit}
+      - {source_value: CHRONIC/LONG TERM ACUTE CARE, concept_id: 38004277, domain: Visit}
+      - {source_value: HEALTHCARE FACILITY, concept_id: 8615, domain: Visit}
+      - {source_value: HOME, concept_id: 581476, domain: Visit}
+      - {source_value: HOME HEALTH CARE, concept_id: 581476, domain: Visit}
+      - {source_value: HOSPICE, concept_id: 8546, domain: Visit}
+      - {source_value: PSYCH FACILITY, concept_id: 8971, domain: Visit}
+      - {source_value: REHAB, concept_id: 38004285, domain: Visit}
+      - {source_value: SKILLED NURSING FACILITY, concept_id: 8863, domain: Visit}
+    unmapped_to_zero: [AGAINST ADVICE, DIED, OTHER FACILITY]
+    reference_candidates:          # reference targets held back until the validator shows their domain
+      - {source_value: AGAINST ADVICE, concept_id: 40482021}
+      - {source_value: DIED, concept_id: 4216643}
+      - {source_value: OTHER FACILITY, concept_id: 3040792}
+    note: "A death is recorded in the DEATH table, whatever discharged_to says."
+
+decisions:
+  - id: V-1
+    topic: visit_occurrence_id
+    choice: visit_occurrence_id = hadm_id
+    why: deterministic, idempotent and traceable (same reasoning as P-1)
+  - id: V-2
+    topic: visit_concept_id
+    choice: rule on edregtime (9201 or 262) instead of the reference's admission_type mapping
+    why: >-
+      Every hadm_id is a hospital admission. The reference maps admission types such as 'EW EMER.' to an ER-only
+      visit (8870) and observation types to 581385, which would record admitted patients as non-inpatients.
+      The OMOP convention is 262 for ER followed by admission. The ref_mimic_omop reconciliation in Week 3
+      will show the effect of this choice.
+    open: observation admission types (EU OBSERVATION, OBSERVATION ADMIT, DIRECT OBSERVATION, AMBULATORY OBSERVATION) are treated as inpatient; review with data owner
+
+quality_checks:
+  - visit_occurrence_id unique; rows = distinct admissions.hadm_id (275 in the demo)
+  - every person_id exists in person
+  - visit_start_datetime <= visit_end_datetime (report violations; do not drop)
+  - visit_concept_id in (9201, 262); share of 262 = share of non-NULL edregtime
+  - admitted_from / discharged_to mapping rate reported per source value

@@ -5,7 +5,7 @@ Bronze → Silver → OMOP CDM v5.4 → data quality gate → Gold, with OHDSI t
 (Athena, WhiteRabbit, Rabbit-in-a-Hat, Usagi, Achilles, DataQualityDashboard, ATLAS) and an
 AWS deployment path (S3, Glue, Glue Data Catalog, Redshift, Terraform).
 
-> Status: **Week 2 in progress (2026-12-03)** — OMOP CDM DDL in 9 PostgreSQL schemas; OHDSI Synthea27Nj reference loaded with Spark JDBC and reconciled; Athena vocabulary v20260829 loaded and validated. Nothing below is claimed as done unless the evidence column says so.
+> Status: **Week 2 in progress (2026-12-03)** — OMOP CDM DDL in 9 PostgreSQL schemas; OHDSI Synthea27Nj reference loaded with Spark JDBC and reconciled; Athena vocabulary v20260829 loaded and validated; raw MIMIC/CMS staged and profiled with WhiteRabbit; first three mapping specs validated (draft). Nothing below is claimed as done unless the evidence column says so.
 
 ## Evidence table
 
@@ -23,7 +23,10 @@ AWS deployment path (S3, Glue, Glue Data Catalog, Redshift, Terraform).
 | Reference reconciliation, keys and RI (7 checks) | Yes | Yes: gate PASS; 432/432 columns identical; PKs 28/28; FKs 178 present, 136 validated (42 have dataset orphans) | Yes | — | `docs/evidence/ref_synthea27nj_validation.md`, ADR-004 |
 | Vocabulary load into `vocab` (Athena v20260829, release `v5.0 29-AUG-26`) | Yes | Yes: 10/10 tables, 133,344,754 rows; gate PASS; PKs 5/5, FKs 22/22 validated; UCUM present; CPT4 not included | Yes | — | `docs/evidence/vocabulary_load.md`, `docs/evidence/vocabulary_validation.md` |
 | Bronze ingestion | No | — | — | — | — |
-| Source-to-target mapping (STCM) | No | — | — | — | — |
+| Raw data staging (MIMIC-IV Demo → `src_mimic`, CMS DE_0 fixture → `src_cms`) | Yes | Yes: 31/31 and 8/8 tables; SHA-256 = Week 1 manifest; database rows = file records = Week 1 counts | Yes | — | `docs/evidence/staging_src_mimic.md`, `docs/evidence/staging_src_cms.md` |
+| WhiteRabbit profiling (v1.0.0, MIN_CELL_COUNT 5) | Yes | Yes: MIMIC 31 tables / 342 fields / 1,398,500 rows; CMS 8 tables / 545 fields | Yes | — | `docs/evidence/whiterabbit_src_mimic.md`, `docs/evidence/whiterabbit_src_cms.md` |
+| Source-to-target mapping specs: MIMIC PERSON, VISIT_OCCURRENCE, CONDITION_OCCURRENCE | Yes (draft) | Yes: gate PASS against DDL, `src_mimic` and vocabulary; 0 uncovered source values | — | — | `config/mappings/mimic_iv_demo/`, `docs/evidence/mapping_specs_mimic_iv_demo.md` |
+| Rabbit-in-a-Hat ETL design document | No | — | — | — | — |
 | OMOP CDM v5.4 ETL (MIMIC-IV demo) | No | — | — | — | — |
 | Claims ETL (CMS DE-SynPUF) | No | — | — | — | — |
 | Achilles / DQD runs | No | — | — | — | — |

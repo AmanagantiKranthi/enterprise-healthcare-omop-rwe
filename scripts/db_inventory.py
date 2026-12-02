@@ -47,6 +47,19 @@ def expected_tables(name: str) -> int:
     return len(re.findall(r"^CREATE TABLE ", path.read_text(encoding="utf-8"), re.M)) if path.exists() else 0
 
 
+def expected_staging_tables() -> dict[str, int]:
+    """Tables each staging schema should hold, from config/staging/sources.yaml (files present on disk)."""
+    from load_staging import CONFIG as STAGING_CONFIG
+    from load_staging import resolve_files
+
+    if not STAGING_CONFIG.exists():
+        return {}
+    out: dict[str, int] = {}
+    for spec in yaml.safe_load(STAGING_CONFIG.read_text(encoding="utf-8"))["sources"].values():
+        out[spec["schema"]] = out.get(spec["schema"], 0) + len(resolve_files(spec, REPO_ROOT / spec["landing"]))
+    return out
+
+
 def main() -> int:
     config = yaml.safe_load(CONFIG.read_text(encoding="utf-8"))["schemas"]
     names = ", ".join(f"'{_pg.check_identifier(n)}'" for n in config)
@@ -64,16 +77,25 @@ def main() -> int:
         "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
     ]
     failures = 0
+    staging = expected_staging_tables()
     for name, spec in config.items():
         row = rows.get(name)
-        expected = expected_tables(name) if spec["table_set"] != "none" else 0
+        # CDM schemas: tables in the rendered DDL. Staging schemas: files in config/staging/sources.yaml.
+        # Other `none` schemas (results) are filled by tools, so their table count is not checked.
+        expected = expected_tables(name) if spec["table_set"] != "none" else staging.get(name)
+        if expected is None:
+            expected_text = "tool-managed"
+        else:
+            expected_text = str(expected)
         if row is None:
-            lines.append(f"| {name} | {spec.get('cdm_version', '-')} | {spec['table_set']} | missing ({expected}) | - | - | - | - | - | FAIL |")
+            lines.append(f"| {name} | {spec.get('cdm_version', '-')} | {spec['table_set']} | missing ({expected_text}) | - | - | - | - | - | FAIL |")
             failures += 1
             continue
         _, _comment, tables, columns, pks, fks, indexes, live = row
         # Before the tables step a schema is legitimately empty; report, do not fail.
-        if int(tables) == expected:
+        if expected is None:
+            check = "INFO"
+        elif int(tables) == expected:
             check = "PASS"
         elif int(tables) == 0:
             check = "no tables yet"
@@ -81,14 +103,14 @@ def main() -> int:
             check = "FAIL"
             failures += 1
         lines.append(
-            f"| {name} | {spec.get('cdm_version', '-')} | {spec['table_set']} | {tables} ({expected}) | "
+            f"| {name} | {spec.get('cdm_version', '-')} | {spec['table_set']} | {tables} ({expected_text}) | "
             f"{columns} | {pks} | {fks} | {indexes} | {live} | {check} |"
         )
     lines += ["", "## Schema purposes", ""]
     for name, spec in config.items():
         lines.append(f"- `{name}`: {spec['purpose']}")
     OUTPUT.parent.mkdir(parents=True, exist_ok=True)
-    OUTPUT.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    OUTPUT.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
 
     for line in lines[7 : 8 + len(config)]:
         print(line)

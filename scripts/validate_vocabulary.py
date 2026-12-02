@@ -311,7 +311,7 @@ def main(argv: list[str] | None = None) -> int:
             f"- Overall gate ({'checks 1-6, 9' if pre else 'checks 1-6, 9, 10'}): **{status(gate)}**", "",
             "| Check | Result | Detail |", "| --- | --- | --- |"]
     head += [f"| {c} | {r} | {d} |" for c, r, d, _ in summary] + [""]
-    report.write_text("\n".join(head + out) + "\n", encoding="utf-8")
+    report.write_text("\n".join(head + out) + "\n", encoding="utf-8", newline="\n")
     for c, r, d, _ in summary:
         print(f"{r:<6} {c:<26} {d}")
     print(f"\nGate: {status(gate)}. Report -> {report.relative_to(REPO_ROOT).as_posix()}")

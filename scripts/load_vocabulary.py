@@ -191,7 +191,7 @@ def main(argv: list[str] | None = None) -> int:
     lines += [f"- `{name}` ({size:,} bytes): {why}" for name, size, why in not_loaded]
     lines += [f"- table `{t}`: no file in the bundle; stays empty" for t in empty_tables]
     EVIDENCE.parent.mkdir(parents=True, exist_ok=True)
-    EVIDENCE.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    EVIDENCE.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
 
     total = sum(r["rows"] or 0 for r in results)
     print(f"\n{'PASS' if ok else 'FAIL'}: {len(results)}/{len(load)} tables, {total:,} rows in "

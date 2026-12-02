@@ -1,0 +1,15 @@
+# Third-party tools used by the project, pinned by version and SHA-256. Downloaded by
+# scripts/fetch_tools.py into tools/ (git-ignored). Never committed.
+
+tools:
+  whiterabbit:
+    title: OHDSI WhiteRabbit and Rabbit-in-a-Hat
+    version: v1.0.0
+    license: Apache-2.0
+    repository: https://github.com/OHDSI/WhiteRabbit
+    url: https://github.com/OHDSI/WhiteRabbit/releases/download/v1.0.0/WhiteRabbit_v1.0.0.zip
+    bytes: 108595282
+    sha256: df4af3fb54474526a14727cc0dbb4b50eb98db6b47d976ebe973898f9bcccc2d
+    extract_to: tools/WhiteRabbit_v1.0.0
+    zip_root: WhiteRabbit_v1.0.0        # folder inside the zip
+    requires: "Java 8 or later (project machine has Java 21); bundles the PostgreSQL JDBC driver 42.7.2"

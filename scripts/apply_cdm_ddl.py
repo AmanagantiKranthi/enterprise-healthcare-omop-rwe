@@ -81,10 +81,11 @@ def log(step: str, schema: str, action: str, statements: int, seconds: float, de
             "| Time (UTC) | Step | Schema | Action | Statements | Seconds | Detail |\n"
             "| --- | --- | --- | --- | --- | --- | --- |\n",
             encoding="utf-8",
+            newline="\n",
         )
     stamp = datetime.now(timezone.utc).isoformat(timespec="seconds")
     detail = detail.replace("|", "/").replace("\n", " ")[:300]
-    with LOG.open("a", encoding="utf-8") as handle:
+    with LOG.open("a", encoding="utf-8", newline="\n") as handle:
         handle.write(f"| {stamp} | {step} | {schema} | {action} | {statements} | {seconds:.2f} | {detail} |\n")
 
 
