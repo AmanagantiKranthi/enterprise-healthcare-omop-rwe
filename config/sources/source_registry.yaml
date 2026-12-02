@@ -260,6 +260,30 @@ sources:
     retrieval:
       mode: manual
 
+  athena_vocabulary:
+    title: OHDSI Standardized Vocabularies, Athena bundle OMOP_RWE_CDM54_2026-12
+    version: v20260829
+    custodian: OHDSI (Athena)
+    landing_page: https://athena.ohdsi.org
+    license: >-
+      OHDSI vocabulary content Apache-2.0; each source vocabulary keeps its own terms.
+      CPT4 not requested (UMLS access not confirmed).
+    access_class: licensed
+    data_nature: reference_terminology
+    track: all
+    role: vocabulary
+    enabled: false
+    notes: >-
+      Requested by the project owner on 2026-12-02 (Athena account). The download link is personal
+      and is never stored. Extracted files verified against the zip by name, size and CRC-32
+      (docs/evidence/vocab_bundle_verification.md, PASS, 12 members). Never committed.
+    retrieval:
+      mode: manual
+      zip_name: "vocabulary_download_v5_{6e5013a3-f07a-4c92-a7fd-b2e16de6e2ed}_1796218768519.zip"
+      zip_bytes: 1008212750
+      zip_sha256: a2a5ee83ad20b7ceca4d32e69f56ec49a9b4f4b029d62e8ea561c4fad3bcaa5b
+      extracted_to: vocab/athena_v20260829
+
   mimic_iv_full:
     title: MIMIC-IV (full)
     version: "3.1"

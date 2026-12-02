@@ -20,6 +20,9 @@ services:
       - "127.0.0.1:5435:5432"
     volumes:
       - omop_pgdata:/var/lib/postgresql/data
+      # Read-only project mounts: rendered SQL for psql -f, landing data for server-side COPY.
+      - ../sql:/sql:ro
+      - ../data:/data:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 10s

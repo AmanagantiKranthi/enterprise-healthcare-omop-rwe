@@ -1,0 +1,67 @@
+# Database schema plan for the `omop` PostgreSQL database (approved 2026-12-02, Week 2).
+# Single source of truth: scripts/render_cdm_ddl.py generates schema and DDL SQL from this file.
+#
+# table_set:
+#   vocabulary - the 10 OMOP vocabulary tables only
+#   clinical   - every CDM table except the vocabulary tables; FKs to vocabulary tables
+#                point at `vocab_schema`
+#   all        - every CDM table (self-contained reference dataset)
+#   none       - schema only; tables are created by a tool or a staging loader
+
+vocabulary_tables:
+  - concept
+  - vocabulary
+  - domain
+  - concept_class
+  - concept_relationship
+  - relationship
+  - concept_synonym
+  - concept_ancestor
+  - source_to_concept_map
+  - drug_strength
+
+schemas:
+  vocab:
+    purpose: Shared OHDSI Standardized Vocabularies (Athena), one release for all source CDMs
+    cdm_version: "5.4"
+    table_set: vocabulary
+
+  cdm_mimic:
+    purpose: OMOP CDM 5.4 built by this project from raw MIMIC-IV Demo 2.2 (EHR)
+    cdm_version: "5.4"
+    table_set: clinical
+    vocab_schema: vocab
+
+  cdm_synpuf:
+    purpose: OMOP CDM 5.4 built by this project from CMS DE-SynPUF (synthetic claims)
+    cdm_version: "5.4"
+    table_set: clinical
+    vocab_schema: vocab
+
+  cdm_synthea:
+    purpose: OMOP CDM 5.4 built by this project from a locally generated Synthea population (synthetic EHR)
+    cdm_version: "5.4"
+    table_set: clinical
+    vocab_schema: vocab
+
+  results:
+    purpose: Achilles and DataQualityDashboard results; tables are created by those tools
+    table_set: none
+
+  ref_synthea27nj:
+    purpose: Pre-converted OMOP CDM 5.4 reference (OHDSI Eunomia Synthea27Nj); validation only, not built by this project
+    cdm_version: "5.4"
+    table_set: all
+
+  ref_mimic_omop:
+    purpose: Pre-converted OMOP CDM 5.3.1 reference (OHDSI MIMIC demo OMOP 0.9); NOT a CDM 5.4 dataset; reconciliation only
+    cdm_version: "5.3"
+    table_set: all
+
+  src_mimic:
+    purpose: Raw MIMIC-IV Demo 2.2 staging tables, loaded as received (all text columns)
+    table_set: none
+
+  src_cms:
+    purpose: Raw CMS DE-SynPUF staging tables, loaded as received (all text columns)
+    table_set: none

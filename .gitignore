@@ -10,6 +10,24 @@ data/**
 vocab/**
 !vocab/.gitkeep
 
+# Athena vocabulary bundles: licensed content, never committed, wherever they are unzipped
+vocabulary_download_v5_*/
+**/CONCEPT.csv
+**/CONCEPT_ANCESTOR.csv
+**/CONCEPT_CLASS.csv
+**/CONCEPT_RELATIONSHIP.csv
+**/CONCEPT_SYNONYM.csv
+**/CONCEPT_METADATA.csv
+**/CONCEPT_RELATIONSHIP_METADATA.csv
+**/DRUG_STRENGTH.csv
+**/PACK_CONTENT.csv
+**/RELATIONSHIP.csv
+**/VOCABULARY.csv
+**/DOMAIN.csv
+cpt4.jar
+cpt.bat
+cpt.sh
+
 # Defence in depth: bulk data formats anywhere in the repo
 *.parquet
 *.zip
