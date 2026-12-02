@@ -1,0 +1,5 @@
+# Week 1 runtime dependencies (pinned). Install into .venv only:
+#   .\.venv\Scripts\python.exe -m pip install -r requirements.txt
+# PySpark 3.5.x is added in a later step together with a project-scoped JDK 17.
+PyYAML==6.0.2
+duckdb==1.1.3

@@ -1,0 +1,259 @@
+"""Validate downloaded sources and record row counts (Week 1, Step 7).
+
+For every source with a manifest in data/landing/_manifests/<source_id>.json:
+  1. Re-hash each file and compare with the manifest (detects edits or partial copies).
+  2. Unzip .zip files into data/landing/<source_id>/_unzipped/<zip stem>/, skipping macOS
+     metadata (__MACOSX/, ._*) and rejecting unsafe member paths (zip-slip).
+  3. Count data rows (excluding the header) in every .csv, .csv.gz and .parquet file.
+  4. Compare person counts with the figures verified during Phase 1 research.
+
+Outputs:
+  data/landing/_manifests/<source_id>.rowcounts.json  (local, git-ignored)
+  docs/evidence/source_row_counts.md                  (aggregate counts only; safe to commit)
+
+Usage (repository root):
+    .\\.venv\\Scripts\\python.exe scripts\\validate_sources.py
+"""
+
+from __future__ import annotations
+
+import csv
+import gzip
+import hashlib
+import json
+import sys
+import zipfile
+from datetime import datetime, timezone
+from pathlib import Path, PurePosixPath
+from typing import Any
+
+import duckdb
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+LANDING_DIR = REPO_ROOT / "data" / "landing"
+MANIFEST_DIR = LANDING_DIR / "_manifests"
+EVIDENCE_PATH = REPO_ROOT / "docs" / "evidence" / "source_row_counts.md"
+CHUNK_SIZE = 1024 * 1024
+
+# Person counts verified during Phase 1 research (DuckDB, 2026-12-02).
+# Key: (source_id, zip stem or "", file name lower-case) -> expected data rows.
+EXPECTED_ROWS = {
+    ("mimic_iv_demo", "", "patients.csv.gz"): 100,
+    ("mimic_iv_demo", "", "demo_subject_id.csv"): 100,
+    ("eunomia_mimic_omop", "MIMIC_5.3", "person.csv"): 100,
+    ("eunomia_gibleed", "GiBleed_5.3", "person.csv"): 2694,
+    ("eunomia_gibleed", "GiBleed_5.5", "person.csv"): 2694,
+    ("eunomia_synthea27nj", "Synthea27Nj_5.4", "person.csv"): 28,
+    ("eunomia_synthea27nj", "Synthea27NjParquet_5.4", "person.parquet"): 28,
+    ("etl_cms_de0", "", "person.csv"): 2,
+}
+
+# Some OMOP vocabulary fields exceed the csv module's default 128 KB field limit.
+csv.field_size_limit(2**31 - 1)
+
+
+def sha256_of(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for block in iter(lambda: handle.read(CHUNK_SIZE), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def is_macos_metadata(name: str) -> bool:
+    parts = PurePosixPath(name).parts
+    return "__MACOSX" in parts or any(part.startswith("._") for part in parts)
+
+
+def safe_unzip(zip_path: Path, target: Path) -> dict[str, int]:
+    """Extract zip_path into target. Returns counts of extracted and skipped members."""
+    extracted = skipped = 0
+    target_resolved = target.resolve()
+    with zipfile.ZipFile(zip_path) as archive:
+        for member in archive.infolist():
+            if member.is_dir():
+                continue
+            if is_macos_metadata(member.filename):
+                skipped += 1
+                continue
+            destination = (target / member.filename).resolve()
+            if target_resolved not in destination.parents:
+                raise ValueError(f"Unsafe path in {zip_path.name}: {member.filename!r}")
+            if destination.exists() and destination.stat().st_size == member.file_size:
+                extracted += 1
+                continue
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            with archive.open(member) as source, destination.open("wb") as out:
+                while block := source.read(CHUNK_SIZE):
+                    out.write(block)
+            extracted += 1
+    return {"extracted": extracted, "skipped_macos_metadata": skipped}
+
+
+def count_csv(path: Path) -> tuple[int, int]:
+    """Exact RFC 4180 count: quoted newlines inside fields do not create extra rows."""
+    opener = gzip.open if path.name.endswith(".gz") else open
+    with opener(path, "rt", encoding="utf-8", errors="replace", newline="") as handle:
+        reader = csv.reader(handle)
+        header = next(reader, None)
+        rows = sum(1 for _ in reader)
+    return rows, (len(header) if header else 0)
+
+
+def count_parquet(con: duckdb.DuckDBPyConnection, path: Path) -> tuple[int, int]:
+    rows = con.execute("SELECT count(*) FROM read_parquet(?)", [str(path)]).fetchone()[0]
+    cols = len(con.execute("SELECT * FROM read_parquet(?) LIMIT 0", [str(path)]).description)
+    return int(rows), cols
+
+
+def data_files(folder: Path) -> list[Path]:
+    found = []
+    for path in sorted(folder.rglob("*")):
+        if not path.is_file() or is_macos_metadata(path.relative_to(folder).as_posix()):
+            continue
+        name = path.name.lower()
+        if name.endswith((".csv", ".csv.gz", ".parquet")):
+            found.append(path)
+    return found
+
+
+def validate_source(con: duckdb.DuckDBPyConnection, manifest: dict[str, Any]) -> dict[str, Any]:
+    source_id = manifest["source_id"]
+    source_dir = LANDING_DIR / source_id
+    unzip_root = source_dir / "_unzipped"
+
+    integrity = []
+    for record in manifest["files"]:
+        path = source_dir.joinpath(*PurePosixPath(record["path"]).parts)
+        ok = path.exists() and sha256_of(path) == record["sha256"]
+        integrity.append({"path": record["path"], "intact": ok})
+
+    containers: list[tuple[str, Path]] = [("", source_dir)]
+    unzip_stats = {}
+    for record in manifest["files"]:
+        if record["path"].lower().endswith(".zip"):
+            zip_path = source_dir.joinpath(*PurePosixPath(record["path"]).parts)
+            stem = zip_path.stem
+            unzip_stats[stem] = safe_unzip(zip_path, unzip_root / stem)
+            containers.append((stem, unzip_root / stem))
+
+    tables = []
+    for container, folder in containers:
+        for path in data_files(folder):
+            if container == "" and unzip_root in path.parents:
+                continue  # unzipped files are counted under their own container
+            rel = path.relative_to(folder).as_posix()
+            try:
+                if path.name.lower().endswith(".parquet"):
+                    rows, cols = count_parquet(con, path)
+                else:
+                    rows, cols = count_csv(path)
+                error = None
+            except Exception as exc:  # recorded, never hidden
+                rows, cols, error = None, None, f"{type(exc).__name__}: {exc}"
+            expected = EXPECTED_ROWS.get((source_id, container, path.name.lower()))
+            tables.append(
+                {
+                    "container": container,
+                    "file": rel,
+                    "rows": rows,
+                    "columns": cols,
+                    "bytes": path.stat().st_size,
+                    "expected_rows": expected,
+                    "matches_expected": None if expected is None else rows == expected,
+                    "error": error,
+                }
+            )
+
+    return {
+        "source_id": source_id,
+        "validated_at_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "all_files_intact": all(item["intact"] for item in integrity),
+        "integrity": integrity,
+        "unzip": unzip_stats,
+        "tables": tables,
+    }
+
+
+def write_evidence(results: list[dict[str, Any]]) -> None:
+    lines = [
+        "# Source validation: row counts",
+        "",
+        f"Generated by `scripts/validate_sources.py` at "
+        f"{datetime.now(timezone.utc).isoformat(timespec='seconds')} (UTC).",
+        "Counts are data rows excluding the header. Aggregate counts only; no patient-level data.",
+        "",
+    ]
+    for result in results:
+        tables = result["tables"]
+        checks = [t for t in tables if t["expected_rows"] is not None]
+        lines += [
+            f"## {result['source_id']}",
+            "",
+            f"- Files intact against download manifest: **{result['all_files_intact']}**",
+            f"- Data files counted: {len(tables)}; errors: {sum(1 for t in tables if t['error'])}",
+        ]
+        for stem, stats in result["unzip"].items():
+            lines.append(
+                f"- `{stem}.zip`: {stats['extracted']} files extracted, "
+                f"{stats['skipped_macos_metadata']} macOS metadata files skipped"
+            )
+        for check in checks:
+            status = "PASS" if check["matches_expected"] else "FAIL"
+            where = f"{check['container']}/" if check["container"] else ""
+            lines.append(
+                f"- Reference check {status}: `{where}{check['file']}` = {check['rows']} "
+                f"(expected {check['expected_rows']})"
+            )
+        lines += ["", "| Container | File | Rows | Columns | Bytes |", "| --- | --- | --- | --- | --- |"]
+        for t in tables:
+            rows = t["rows"] if t["error"] is None else f"ERROR: {t['error']}"
+            lines.append(
+                f"| {t['container'] or '-'} | {t['file']} | {rows} | {t['columns']} | {t['bytes']} |"
+            )
+        lines.append("")
+    EVIDENCE_PATH.parent.mkdir(parents=True, exist_ok=True)
+    EVIDENCE_PATH.write_text("\n".join(lines), encoding="utf-8")
+
+
+def main() -> int:
+    manifests = sorted(MANIFEST_DIR.glob("*.json"))
+    manifests = [m for m in manifests if not m.name.endswith(".rowcounts.json")]
+    if not manifests:
+        print("No manifests found. Run scripts/fetch_sources.py first.", file=sys.stderr)
+        return 2
+
+    con = duckdb.connect()
+    results = []
+    problems = 0
+    for manifest_path in manifests:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        result = validate_source(con, manifest)
+        out_path = MANIFEST_DIR / f"{manifest['source_id']}.rowcounts.json"
+        out_path.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+        results.append(result)
+
+        errors = [t for t in result["tables"] if t["error"]]
+        failed_checks = [t for t in result["tables"] if t["matches_expected"] is False]
+        total_rows = sum(t["rows"] or 0 for t in result["tables"])
+        status = "OK"
+        if not result["all_files_intact"] or errors or failed_checks:
+            status = "PROBLEM"
+            problems += 1
+        print(
+            f"{status:<8} {result['source_id']:<22} files={len(result['tables']):<4} "
+            f"rows={total_rows:<10} errors={len(errors)} failed_checks={len(failed_checks)}"
+        )
+        for t in result["tables"]:
+            if t["expected_rows"] is not None:
+                mark = "PASS" if t["matches_expected"] else "FAIL"
+                where = f"{t['container']}/" if t["container"] else ""
+                print(f"         {mark} {where}{t['file']} rows={t['rows']} expected={t['expected_rows']}")
+
+    write_evidence(results)
+    print(f"\nEvidence -> {EVIDENCE_PATH.relative_to(REPO_ROOT)}")
+    return 1 if problems else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

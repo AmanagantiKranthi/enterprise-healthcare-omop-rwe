@@ -1,0 +1,279 @@
+# Source registry for the Enterprise Healthcare Lakehouse (OMOP CDM v5.4).
+# One entry per dataset. Data files are NEVER committed to Git (see .gitignore).
+#
+# access_class : open | credentialed | licensed
+#   scripts/fetch_sources.py downloads ONLY entries with access_class: open AND enabled: true.
+# data_nature  : real_deidentified | synthetic | reference_omop
+# role         : raw_source | reference_omop | test_fixture
+# retrieval.mode:
+#   explicit   - files listed below with pinned URLs and expected SHA-256
+#   sha256sums - file list and expected SHA-256 read from the publisher's checksum file
+#   manual     - not downloaded by script (credentialed, generated, or planned for a later week)
+#
+# GitHub URLs are pinned to commit SHAs inspected on 2026-12-02, so contents cannot drift.
+
+registry_version: 1
+
+sources:
+
+  mimic_iv_demo:
+    title: MIMIC-IV Clinical Database Demo
+    version: "2.2"
+    custodian: PhysioNet (MIT Laboratory for Computational Physiology / BIDMC)
+    landing_page: https://physionet.org/content/mimic-iv-demo/2.2/
+    doi: 10.13026/dp1f-ex47
+    license: ODbL-1.0
+    access_class: open
+    data_nature: real_deidentified
+    track: A-EHR
+    role: raw_source
+    enabled: true
+    retrieval:
+      mode: sha256sums
+      base_url: https://physionet.org/files/mimic-iv-demo/2.2/
+      checksum_file: SHA256SUMS.txt
+
+  eunomia_mimic_omop:
+    title: MIMIC-IV demo in OMOP CDM 5.3.1 (OHDSI EunomiaDatasets mirror of PhysioNet mimic-iv-demo-omop 0.9)
+    version: "0.9 / CDM 5.3.1"
+    custodian: PhysioNet; zip mirrored by OHDSI
+    landing_page: https://physionet.org/content/mimic-iv-demo-omop/
+    doi: 10.13026/p1f5-7x35
+    license: ODbL-1.0
+    access_class: open
+    data_nature: real_deidentified
+    track: D-Reference
+    role: reference_omop
+    enabled: true
+    retrieval:
+      mode: explicit
+      source_commit: 3d349dcdd79cc346b8e36eb837e49feffe7f7497
+      files:
+        - path: MIMIC_5.3.zip
+          url: https://raw.githubusercontent.com/OHDSI/EunomiaDatasets/3d349dcdd79cc346b8e36eb837e49feffe7f7497/datasets/MIMIC/MIMIC_5.3.zip
+          sha256: 06f41c4e690d86dd5740ab474600b842b25306f4e2e13d74776cd263ad4e7653
+        - path: LICENSE.txt
+          url: https://raw.githubusercontent.com/OHDSI/EunomiaDatasets/3d349dcdd79cc346b8e36eb837e49feffe7f7497/datasets/MIMIC/LICENSE.txt
+          sha256: fa3b6710382eb2b225841ef0270ce2538b4a032d866a1833dd1dede971b1abb2
+        - path: readme.md
+          url: https://raw.githubusercontent.com/OHDSI/EunomiaDatasets/3d349dcdd79cc346b8e36eb837e49feffe7f7497/datasets/MIMIC/readme.md
+          sha256: 99d93059d4f3eef6f3a9c22261d633147065a92c9081b1f50dbec89d17bc2070
+
+  eunomia_gibleed:
+    title: Eunomia GiBleed (Synthea-derived) in OMOP CDM 5.3 and 5.5
+    version: "5.3, 5.5"
+    custodian: OHDSI EunomiaDatasets
+    landing_page: https://github.com/OHDSI/EunomiaDatasets
+    license: Apache-2.0
+    access_class: open
+    data_nature: synthetic
+    track: D-Reference
+    role: reference_omop
+    enabled: true
+    retrieval:
+      mode: explicit
+      source_commit: 3d349dcdd79cc346b8e36eb837e49feffe7f7497
+      files:
+        - path: GiBleed_5.3.zip
+          url: https://raw.githubusercontent.com/OHDSI/EunomiaDatasets/3d349dcdd79cc346b8e36eb837e49feffe7f7497/datasets/GiBleed/GiBleed_5.3.zip
+          sha256: 081b82e84c90e2904e02c26546e46412b01cce566071c77e0c4a355c2d0612f9
+        - path: GiBleed_5.5.zip
+          url: https://raw.githubusercontent.com/OHDSI/EunomiaDatasets/3d349dcdd79cc346b8e36eb837e49feffe7f7497/datasets/GiBleed/GiBleed_5.5.zip
+          sha256: 341fe73f27e8f3fb789034e2434b955060591a06fe42fc67c9da3e7cc90acd10
+        - path: LICENSE
+          url: https://raw.githubusercontent.com/OHDSI/EunomiaDatasets/3d349dcdd79cc346b8e36eb837e49feffe7f7497/LICENSE
+          sha256: c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4
+
+  eunomia_synthea27nj:
+    title: Eunomia Synthea27Nj in OMOP CDM 5.4 (CSV and Parquet)
+    version: "5.4"
+    custodian: OHDSI EunomiaDatasets
+    landing_page: https://github.com/OHDSI/EunomiaDatasets
+    license: Apache-2.0
+    access_class: open
+    data_nature: synthetic
+    track: D-Reference
+    role: reference_omop
+    enabled: true
+    retrieval:
+      mode: explicit
+      source_commit: 3d349dcdd79cc346b8e36eb837e49feffe7f7497
+      files:
+        - path: Synthea27Nj_5.4.zip
+          url: https://raw.githubusercontent.com/OHDSI/EunomiaDatasets/3d349dcdd79cc346b8e36eb837e49feffe7f7497/datasets/Synthea27Nj/Synthea27Nj_5.4.zip
+          sha256: cdd3971be325e17b0e872bf4560711ab4c346917ecb079e2faf32badb55cb693
+        - path: Synthea27NjParquet_5.4.zip
+          url: https://raw.githubusercontent.com/OHDSI/EunomiaDatasets/3d349dcdd79cc346b8e36eb837e49feffe7f7497/datasets/Synthea27NjParquet/Synthea27NjParquet_5.4.zip
+          sha256: 456cbf60024dddab17a2ff68f4001872200cf3a24c32cb5ce2db79b52ef20a48
+        - path: LICENSE
+          url: https://raw.githubusercontent.com/OHDSI/EunomiaDatasets/3d349dcdd79cc346b8e36eb837e49feffe7f7497/LICENSE
+          sha256: c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4
+
+  etl_cms_de0:
+    title: CMS DE-SynPUF DE_0 sample (2 beneficiaries) and hand-coded expected OMOP output
+    version: ETL-CMS 2.0.0
+    custodian: OHDSI ETL-CMS (data derived from CMS DE-SynPUF)
+    landing_page: https://github.com/OHDSI/ETL-CMS/tree/master/python_etl/test_data
+    license: Apache-2.0 (repository); CMS public use file
+    access_class: open
+    data_nature: synthetic
+    track: B-Claims
+    role: test_fixture
+    enabled: true
+    retrieval:
+      mode: explicit
+      source_commit: 30dc50907993d65e376609ceb692a3e12921d88a
+      files:
+        - path: DE_0/DE1_0_2008_Beneficiary_Summary_File_Sample_0.csv
+          url: https://raw.githubusercontent.com/OHDSI/ETL-CMS/30dc50907993d65e376609ceb692a3e12921d88a/python_etl/test_data/DE_0/DE1_0_2008_Beneficiary_Summary_File_Sample_0.csv
+          sha256: 81b9be9a1e38e449a68fd390b73f2f028d97450b6fedb6bc551ec33a3be53eb6
+        - path: DE_0/DE1_0_2008_to_2010_Carrier_Claims_Sample_0A.csv
+          url: https://raw.githubusercontent.com/OHDSI/ETL-CMS/30dc50907993d65e376609ceb692a3e12921d88a/python_etl/test_data/DE_0/DE1_0_2008_to_2010_Carrier_Claims_Sample_0A.csv
+          sha256: f4edf7a220dd23cb3c8997161de8c482fa856eebe5252c0c41f37adfaae045d8
+        - path: DE_0/DE1_0_2008_to_2010_Carrier_Claims_Sample_0B.csv
+          url: https://raw.githubusercontent.com/OHDSI/ETL-CMS/30dc50907993d65e376609ceb692a3e12921d88a/python_etl/test_data/DE_0/DE1_0_2008_to_2010_Carrier_Claims_Sample_0B.csv
+          sha256: 31a018f0c953b2d90d0bae0efee5188b65ab426b51fbf5e3f742aa4565453a53
+        - path: DE_0/DE1_0_2008_to_2010_Inpatient_Claims_Sample_0.csv
+          url: https://raw.githubusercontent.com/OHDSI/ETL-CMS/30dc50907993d65e376609ceb692a3e12921d88a/python_etl/test_data/DE_0/DE1_0_2008_to_2010_Inpatient_Claims_Sample_0.csv
+          sha256: e49d0a3f9e3fe31de538968521f7296c15c0e5b416b1481743948befe2ed6c02
+        - path: DE_0/DE1_0_2008_to_2010_Outpatient_Claims_Sample_0.csv
+          url: https://raw.githubusercontent.com/OHDSI/ETL-CMS/30dc50907993d65e376609ceb692a3e12921d88a/python_etl/test_data/DE_0/DE1_0_2008_to_2010_Outpatient_Claims_Sample_0.csv
+          sha256: 99ced388e1c9bbf682e43f0f2a7896c853779457ba486d8044c3c81ffb999f01
+        - path: DE_0/DE1_0_2008_to_2010_Prescription_Drug_Events_Sample_0.csv
+          url: https://raw.githubusercontent.com/OHDSI/ETL-CMS/30dc50907993d65e376609ceb692a3e12921d88a/python_etl/test_data/DE_0/DE1_0_2008_to_2010_Prescription_Drug_Events_Sample_0.csv
+          sha256: a14acd85b81dd1db4abed32fe551c790a3b94a531453edcbb615f443f580ceb1
+        - path: DE_0/DE1_0_2009_Beneficiary_Summary_File_Sample_0.csv
+          url: https://raw.githubusercontent.com/OHDSI/ETL-CMS/30dc50907993d65e376609ceb692a3e12921d88a/python_etl/test_data/DE_0/DE1_0_2009_Beneficiary_Summary_File_Sample_0.csv
+          sha256: 04cc61d1371b15c32f84d9120191f2745f1bfface8347ae55dd4cb6f343f612d
+        - path: DE_0/DE1_0_2010_Beneficiary_Summary_File_Sample_0.csv
+          url: https://raw.githubusercontent.com/OHDSI/ETL-CMS/30dc50907993d65e376609ceb692a3e12921d88a/python_etl/test_data/DE_0/DE1_0_2010_Beneficiary_Summary_File_Sample_0.csv
+          sha256: bae1b91cb4756bf18bd0def94a9fcae28e7f81ffce9b8a8a8d62f2b26e0d8f03
+        - path: expected_output/care_site.csv
+          url: https://raw.githubusercontent.com/OHDSI/ETL-CMS/30dc50907993d65e376609ceb692a3e12921d88a/python_etl/test_data/output/care_site.csv
+          sha256: 545cd32e9906c27b6e8f395876a330e465c38b655d04affa4d6fbe3dc24cf271
+        - path: expected_output/condition_occurrence.csv
+          url: https://raw.githubusercontent.com/OHDSI/ETL-CMS/30dc50907993d65e376609ceb692a3e12921d88a/python_etl/test_data/output/condition_occurrence.csv
+          sha256: bbbff3142b2c82c14812324f55e9a7be3eeb6b366646df54e8145631e97f7511
+        - path: expected_output/death.csv
+          url: https://raw.githubusercontent.com/OHDSI/ETL-CMS/30dc50907993d65e376609ceb692a3e12921d88a/python_etl/test_data/output/death.csv
+          sha256: 8aad146c4bec34d52f20d157439a736d9b5d6dcfec56e28782d6b4029d354996
+        - path: expected_output/device_cost.csv
+          url: https://raw.githubusercontent.com/OHDSI/ETL-CMS/30dc50907993d65e376609ceb692a3e12921d88a/python_etl/test_data/output/device_cost.csv
+          sha256: 94cf6145c57869320dda11a65daecd64d75409be95cca6d91b5f0a18c290db7b
+        - path: expected_output/device_exposure.csv
+          url: https://raw.githubusercontent.com/OHDSI/ETL-CMS/30dc50907993d65e376609ceb692a3e12921d88a/python_etl/test_data/output/device_exposure.csv
+          sha256: 04e1dcf9264fa33bddf5ff9a81fdc8a0782b5675933f2cec2165f2df683c5c2b
+        - path: expected_output/drug_cost.csv
+          url: https://raw.githubusercontent.com/OHDSI/ETL-CMS/30dc50907993d65e376609ceb692a3e12921d88a/python_etl/test_data/output/drug_cost.csv
+          sha256: db0ba338b7126b4b6e03799d501c5010ada702ea89009e2d829818282ea10cf2
+        - path: expected_output/drug_exposure.csv
+          url: https://raw.githubusercontent.com/OHDSI/ETL-CMS/30dc50907993d65e376609ceb692a3e12921d88a/python_etl/test_data/output/drug_exposure.csv
+          sha256: ff46f48f6a40ef3ab306223965f3185147c626bfa4475bb1128ca80e4a7c3ff4
+        - path: expected_output/fact_relationship.csv
+          url: https://raw.githubusercontent.com/OHDSI/ETL-CMS/30dc50907993d65e376609ceb692a3e12921d88a/python_etl/test_data/output/fact_relationship.csv
+          sha256: f0e799878557b57a758256b81c2566013af4f877bfa7dbf57932a28d6650c3b9
+        - path: expected_output/location.csv
+          url: https://raw.githubusercontent.com/OHDSI/ETL-CMS/30dc50907993d65e376609ceb692a3e12921d88a/python_etl/test_data/output/location.csv
+          sha256: 20c63d5e1622b79b13ad03ced0182a1c4c236a11c77e15966e576482206c7446
+        - path: expected_output/measurement.csv
+          url: https://raw.githubusercontent.com/OHDSI/ETL-CMS/30dc50907993d65e376609ceb692a3e12921d88a/python_etl/test_data/output/measurement.csv
+          sha256: 154c513e4e961fd5dec79088247a46cc46536e72cd21dff9fabc3fba485df560
+        - path: expected_output/note.csv
+          url: https://raw.githubusercontent.com/OHDSI/ETL-CMS/30dc50907993d65e376609ceb692a3e12921d88a/python_etl/test_data/output/note.csv
+          sha256: 517440ccd27a245b769a4937d56267ca58bce84eababec814e9d2e08a108413c
+        - path: expected_output/observation.csv
+          url: https://raw.githubusercontent.com/OHDSI/ETL-CMS/30dc50907993d65e376609ceb692a3e12921d88a/python_etl/test_data/output/observation.csv
+          sha256: 60fa5c63b78fe1e074eb7733dea68492e673a34ea7cdcc037bf7249f59d44bd6
+        - path: expected_output/observation_period.csv
+          url: https://raw.githubusercontent.com/OHDSI/ETL-CMS/30dc50907993d65e376609ceb692a3e12921d88a/python_etl/test_data/output/observation_period.csv
+          sha256: e1de2e9fa64ee0a6bbb2ae372ebd2977cd86f558f40b7d69032a22a416ebc97f
+        - path: expected_output/payer_plan_period.csv
+          url: https://raw.githubusercontent.com/OHDSI/ETL-CMS/30dc50907993d65e376609ceb692a3e12921d88a/python_etl/test_data/output/payer_plan_period.csv
+          sha256: e7cfa5a5a50746327af9f4f9b0dde7604b54b4a146200ba3fd4f1cb1b323eb22
+        - path: expected_output/person.csv
+          url: https://raw.githubusercontent.com/OHDSI/ETL-CMS/30dc50907993d65e376609ceb692a3e12921d88a/python_etl/test_data/output/person.csv
+          sha256: 506d720682f83cc8fec8a4f2bc4c49f3669d50799b4bb3b78c9c76539915f0cb
+        - path: expected_output/procedure_cost.csv
+          url: https://raw.githubusercontent.com/OHDSI/ETL-CMS/30dc50907993d65e376609ceb692a3e12921d88a/python_etl/test_data/output/procedure_cost.csv
+          sha256: c95fe692e2718188a219fef08cfab84f3c8aeb2c060bdda92fd36b148932a4e6
+        - path: expected_output/procedure_occurrence.csv
+          url: https://raw.githubusercontent.com/OHDSI/ETL-CMS/30dc50907993d65e376609ceb692a3e12921d88a/python_etl/test_data/output/procedure_occurrence.csv
+          sha256: 25ba3ae6afbc1a6d41b7aef5ef7c162f116a13f2dff070031981d6229a0b9ca7
+        - path: expected_output/provider.csv
+          url: https://raw.githubusercontent.com/OHDSI/ETL-CMS/30dc50907993d65e376609ceb692a3e12921d88a/python_etl/test_data/output/provider.csv
+          sha256: 6fafb28a2708cd9ba10135bea5e891575789e408da273fd1acd50e6b7ca7f1d2
+        - path: expected_output/specimen.csv
+          url: https://raw.githubusercontent.com/OHDSI/ETL-CMS/30dc50907993d65e376609ceb692a3e12921d88a/python_etl/test_data/output/specimen.csv
+          sha256: ae1b40bef66a53b4518719a16a243ad6c2ff2d13632af36f8d6f7ccd14864b85
+        - path: expected_output/visit_cost.csv
+          url: https://raw.githubusercontent.com/OHDSI/ETL-CMS/30dc50907993d65e376609ceb692a3e12921d88a/python_etl/test_data/output/visit_cost.csv
+          sha256: b6dc60dbd75277d08bfe810714c5eea1e1174db58e5d3c97372b14d8fe1095e1
+        - path: expected_output/visit_occurrence.csv
+          url: https://raw.githubusercontent.com/OHDSI/ETL-CMS/30dc50907993d65e376609ceb692a3e12921d88a/python_etl/test_data/output/visit_occurrence.csv
+          sha256: 9cb96b4fb4249f713661434a6c07f6ca77297d043e44ebf7cc29154c4f1723ac
+        - path: LICENSE
+          url: https://raw.githubusercontent.com/OHDSI/ETL-CMS/30dc50907993d65e376609ceb692a3e12921d88a/LICENSE
+          sha256: cb5e8e7e5f4a3988e1063c142c60dc2df75605f4c46515e776e3aca6df976e14
+
+  cms_desynpuf_sample1:
+    title: CMS 2008-2010 DE-SynPUF Sample 1 (8 zipped CSV files)
+    version: "DE1.0 Sample 1"
+    custodian: Centers for Medicare & Medicaid Services
+    landing_page: https://www.cms.gov/Research-Statistics-Data-and-Systems/Downloadable-Public-Use-Files/SynPUFs/DE_Syn_PUF
+    license: CMS public use file
+    access_class: open
+    data_nature: synthetic
+    track: B-Claims
+    role: raw_source
+    enabled: false
+    notes: Planned for Week 4. File URLs and checksums to be recorded when first downloaded.
+    retrieval:
+      mode: manual
+
+  synthea_generated:
+    title: Synthea population generated locally for the Type 2 diabetes RWE study
+    version: to be pinned (Synthea release + seed)
+    custodian: Generated by this project with MITRE Synthea (Apache-2.0)
+    landing_page: https://github.com/synthetichealth/synthea
+    license: Apache-2.0 (software); generated output owned by this project
+    access_class: open
+    data_nature: synthetic
+    track: C-RWE
+    role: raw_source
+    enabled: false
+    notes: Planned for Week 4. Generated, not downloaded.
+    retrieval:
+      mode: manual
+
+  mimic_iv_fhir_demo:
+    title: MIMIC-IV Clinical Database Demo on FHIR
+    version: "2.1.0"
+    custodian: PhysioNet
+    landing_page: https://physionet.org/content/mimic-iv-fhir-demo/2.1.0/
+    license: ODbL-1.0
+    access_class: open
+    data_nature: real_deidentified
+    track: A-FHIR
+    role: raw_source
+    enabled: false
+    notes: Stretch track (Week 6).
+    retrieval:
+      mode: manual
+
+  mimic_iv_full:
+    title: MIMIC-IV (full)
+    version: "3.1"
+    custodian: PhysioNet
+    landing_page: https://physionet.org/content/mimiciv/3.1/
+    doi: 10.13026/kpb9-mt58
+    license: PhysioNet Credentialed Health Data License 1.5.0
+    access_class: credentialed
+    data_nature: real_deidentified
+    track: A-EHR-full
+    role: raw_source
+    enabled: false
+    notes: >-
+      Requires PhysioNet credentialing, CITI training and a signed DUA. Never downloaded by script,
+      never stored outside private encrypted storage, never committed. Access not yet confirmed.
+    retrieval:
+      mode: manual

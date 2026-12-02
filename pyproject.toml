@@ -1,0 +1,18 @@
+[project]
+name = "omop-lakehouse"
+version = "0.1.0"
+description = "Enterprise Healthcare Lakehouse: OMOP CDM v5.4 and Real-World Evidence platform (portfolio project)"
+readme = "README.md"
+license = { text = "Apache-2.0" }
+# Local development runs on 3.12; AWS Glue 5.x runs 3.11, so code must stay 3.11-compatible.
+requires-python = ">=3.11,<3.13"
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

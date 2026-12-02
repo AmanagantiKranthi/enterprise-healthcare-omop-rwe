@@ -1,0 +1,69 @@
+# ---------------------------------------------------------------
+# Healthcare data and vocabularies: NEVER commit.
+# Reasons: dataset licences (ODbL share-alike, PhysioNet DUA),
+# Athena vocabulary licences (CPT4 / SNOMED CT), and privacy.
+# Folder structure is kept through .gitkeep files only.
+# ---------------------------------------------------------------
+data/**
+!data/**/
+!data/**/.gitkeep
+vocab/**
+!vocab/.gitkeep
+
+# Defence in depth: bulk data formats anywhere in the repo
+*.parquet
+*.zip
+*.csv.gz
+*.ndjson
+*.ndjson.gz
+*.duckdb
+*.sqlite
+
+# WhiteRabbit / Usagi settings can hold database passwords in plain text
+mappings/whiterabbit/*.ini
+mappings/usagi/*.ini
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Spark / Hadoop local artefacts
+spark-warehouse/
+metastore_db/
+derby.log
+*.crc
+
+# Secrets and local environment
+.env
+*.pem
+*.key
+*.p12
+
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+*.tfvars
+!*.tfvars.example
+.terraform.lock.hcl.bak
+
+# Logs
+logs/
+*.log
+
+# OS / editors
+.DS_Store
+._*
+Thumbs.db
+desktop.ini
+.idea/
+.vscode/*
+!.vscode/extensions.json
