@@ -79,9 +79,10 @@ def query(sql: str) -> list[list[str]]:
 def query_script(sql: str) -> list[list[str]]:
     """Like query(), but the SQL goes to psql on stdin, so it can be longer than a Windows command line.
 
+    Quiet mode (-q): command tags such as SET are not printed, only query rows.
     NULL is returned as the string '\\N' so it cannot be confused with an empty string.
     """
-    command = _base_command() + ["-v", "ON_ERROR_STOP=1", "-At", "-F", "\t", "-P", "null=\\N", "-f", "-"]
+    command = _base_command() + ["-v", "ON_ERROR_STOP=1", "-q", "-At", "-F", "\t", "-P", "null=\\N", "-f", "-"]
     result = subprocess.run(command, input=sql, capture_output=True, text=True, encoding="utf-8")
     if result.returncode != 0:
         raise RuntimeError(result.stderr.strip() or "psql failed")

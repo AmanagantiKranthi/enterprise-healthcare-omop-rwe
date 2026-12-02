@@ -13,6 +13,20 @@ services:
   omop-postgres:
     image: postgres:16
     container_name: omop-postgres
+    # Local bulk-load settings (the Athena vocabulary is about 5 GB of CSV): more memory for index
+    # builds and fewer checkpoints during COPY. Development database only.
+    command:
+      - postgres
+      - -c
+      - shared_buffers=512MB
+      - -c
+      - maintenance_work_mem=1GB
+      - -c
+      - max_wal_size=4GB
+      - -c
+      - checkpoint_timeout=15min
+    # Parallel hash joins use /dev/shm; Docker's 64 MB default is too small for vocabulary-size queries.
+    shm_size: 1gb
     env_file:
       - path: ../.env
         required: false
@@ -20,9 +34,11 @@ services:
       - "127.0.0.1:5435:5432"
     volumes:
       - omop_pgdata:/var/lib/postgresql/data
-      # Read-only project mounts: rendered SQL for psql -f, landing data for server-side COPY.
+      # Read-only project mounts: rendered SQL for psql -f, landing data and the licensed Athena
+      # vocabulary (git-ignored) for server-side COPY.
       - ../sql:/sql:ro
       - ../data:/data:ro
+      - ../vocab:/vocab:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 10s

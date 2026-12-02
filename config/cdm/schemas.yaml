@@ -25,6 +25,13 @@ schemas:
     purpose: Shared OHDSI Standardized Vocabularies (Athena), one release for all source CDMs
     cdm_version: "5.4"
     table_set: vocabulary
+    # Loaded by scripts/load_vocabulary.py; checked by scripts/validate_vocabulary.py.
+    # Required by the project's sources (MIMIC-IV EHR, CMS claims, Synthea) and the T2DM analysis.
+    required_vocabularies: [SNOMED, RxNorm, RxNorm Extension, LOINC, ICD10CM, ICD9CM, ICD9Proc,
+                            ICD10PCS, HCPCS, NDC, ATC, CVX, UCUM, Gender, Race, Ethnicity, Visit,
+                            Type Concept, CMS Place of Service, None]
+    # Source vocabularies whose 'Maps to' coverage is reported (input for source-to-target mapping).
+    mapping_coverage_vocabularies: [ICD10CM, ICD9CM, ICD10PCS, ICD9Proc, NDC, HCPCS]
 
   cdm_mimic:
     purpose: OMOP CDM 5.4 built by this project from raw MIMIC-IV Demo 2.2 (EHR)

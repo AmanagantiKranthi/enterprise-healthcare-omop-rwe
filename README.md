@@ -5,7 +5,7 @@ Bronze → Silver → OMOP CDM v5.4 → data quality gate → Gold, with OHDSI t
 (Athena, WhiteRabbit, Rabbit-in-a-Hat, Usagi, Achilles, DataQualityDashboard, ATLAS) and an
 AWS deployment path (S3, Glue, Glue Data Catalog, Redshift, Terraform).
 
-> Status: **Week 2 in progress (2026-12-03)** — OMOP CDM DDL in 9 PostgreSQL schemas; OHDSI Synthea27Nj reference loaded with Spark JDBC and reconciled. Nothing below is claimed as done unless the evidence column says so.
+> Status: **Week 2 in progress (2026-12-03)** — OMOP CDM DDL in 9 PostgreSQL schemas; OHDSI Synthea27Nj reference loaded with Spark JDBC and reconciled; Athena vocabulary v20260829 loaded and validated. Nothing below is claimed as done unless the evidence column says so.
 
 ## Evidence table
 
@@ -21,7 +21,7 @@ AWS deployment path (S3, Glue, Glue Data Catalog, Redshift, Terraform).
 | Athena vocabulary bundle provenance (v20260829) | Yes | Yes: zip SHA-256 recorded; 12 of 12 files match the zip | Yes | — | `docs/evidence/vocab_bundle_verification.md` |
 | Reference CDM load with Spark JDBC (Synthea27Nj → `ref_synthea27nj`) | Yes | Yes: 39 tables, 294,203 rows, source = database | Yes | — | `docs/evidence/ref_synthea27nj_load.md` |
 | Reference reconciliation, keys and RI (7 checks) | Yes | Yes: gate PASS; 432/432 columns identical; PKs 28/28; FKs 178 present, 136 validated (42 have dataset orphans) | Yes | — | `docs/evidence/ref_synthea27nj_validation.md`, ADR-004 |
-| Vocabulary load into `vocab` | No | — | — | — | — |
+| Vocabulary load into `vocab` (Athena v20260829, release `v5.0 29-AUG-26`) | Yes | Yes: 10/10 tables, 133,344,754 rows; gate PASS; PKs 5/5, FKs 22/22 validated; UCUM present; CPT4 not included | Yes | — | `docs/evidence/vocabulary_load.md`, `docs/evidence/vocabulary_validation.md` |
 | Bronze ingestion | No | — | — | — | — |
 | Source-to-target mapping (STCM) | No | — | — | — | — |
 | OMOP CDM v5.4 ETL (MIMIC-IV demo) | No | — | — | — | — |

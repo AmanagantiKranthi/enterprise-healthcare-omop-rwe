@@ -15,3 +15,6 @@ Appended by `scripts/apply_cdm_ddl.py`. Times are UTC.
 | 2026-12-02T18:48:25+00:00 | indices | ref_synthea27nj | ran | 102 | 1.86 | 70/70 objects present |
 | 2026-12-02T18:48:30+00:00 | foreign_keys | ref_synthea27nj | ran | 178 | 0.16 | 178/178 objects present (created NOT VALID) |
 | 2026-12-02T18:48:30+00:00 | validate_fks | ref_synthea27nj | ran | 178 | 0.28 | 136/178 validated; 42 left NOT VALID (orphans in source data) |
+| 2026-12-02T19:45:07+00:00 | primary_keys | vocab | ran | 5 | 1.58 | 5/5 objects present |
+| 2026-12-02T19:50:05+00:00 | indices | vocab | ran | 31 | 246.72 | 21/21 objects present |
+| 2026-12-02T19:52:15+00:00 | foreign_keys | vocab | ran | 22 | 79.87 | 22/22 objects present |
