@@ -2,9 +2,9 @@
 
 ### Reading from admissions
 
-Spec config/mappings/mimic_iv_demo/visit_occurrence.yaml v1.0.0 (reviewed). Grain: one row per src_mimic.admissions.hadm_id (hospital admission)
+Spec config/mappings/mimic_iv_demo/visit_occurrence.yaml v1.0.0 (tested). Grain: one row per src_mimic.admissions.hadm_id (hospital admission)
 
-![](md_files/image3.png)
+![](md_files/image4.png)
 
 | Destination Field | Source field | Logic | Comment field |
 | --- | --- | --- | --- |

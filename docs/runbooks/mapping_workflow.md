@@ -74,15 +74,24 @@ Steps 1–4 are manual, once per scan report. The field arrows are generated fro
    **Comment** = its `note`.
 6. **File → Open ETL Specs** → the `_from_specs` file. Double-click a table arrow (the line, not the table
    box) to check the field arrows.
-7. **Generate → ETL Document → Markdown Documents** → folder `mappings\rabbit_in_a_hat\mimic_iv_demo_md` → **Save**.
-   The dialog keeps the opened spec's name in **File name**, so the export usually lands in the sub-folder
-   `mimic_iv_demo_md\mimic_iv_demo_etl_from_specs.json.gz\`, which the `*.json.gz` ignore rule hides from Git
-   (seen twice on 2026-12-03, also with the full path pasted). Move it up:
+7. Export the Markdown document. Rabbit-in-a-Hat writes it to the folder *Look in* + *File name* of the save
+   dialog, and the dialog keeps the opened spec's file name (`RabbitInAHatMain.choosePath`, WhiteRabbit v1.0.0), so
+   type the folder name yourself:
    ```powershell
-   $sub = 'mappings\rabbit_in_a_hat\mimic_iv_demo_md\mimic_iv_demo_etl_from_specs.json.gz'
-   Move-Item -Force -Path "$sub\*.md" -Destination mappings\rabbit_in_a_hat\mimic_iv_demo_md
-   Move-Item -Force -Path "$sub\md_files\*.png" -Destination mappings\rabbit_in_a_hat\mimic_iv_demo_md\md_files
-   Remove-Item -LiteralPath "$sub\md_files", $sub
+   Remove-Item -Recurse -Force mappings\rabbit_in_a_hat\mimic_iv_demo_md   # tracked in Git; the export rewrites it
+   ```
+   **Generate → ETL Document → Markdown Documents** → *Look in* `mappings\rabbit_in_a_hat` → clear **File name**,
+   type `mimic_iv_demo_md` → **Save**. The files land directly in `mimic_iv_demo_md` (verified 2026-12-03).
+   Two ways this goes wrong (both seen on 2026-12-03):
+   - *File name* left as the spec name while *Look in* is a sub-folder: the export lands in
+     `<sub-folder>\mimic_iv_demo_etl_from_specs.json.gz\`, which the `*.json.gz` ignore rule hides from Git.
+   - *File name* left as the spec name while *Look in* is `mappings\rabbit_in_a_hat`, where that file exists:
+     `FileNotFoundException …\md_files\image1.png` and nothing is written.
+
+   If it happened anyway, move the files up:
+   ```powershell
+   $md = 'mappings\rabbit_in_a_hat\mimic_iv_demo_md'; $sub = "$md\mimic_iv_demo_etl_from_specs.json.gz"
+   if (Test-Path -LiteralPath $sub) { Move-Item -Force -Path "$sub\*" -Destination $md; Remove-Item -LiteralPath $sub }
    ```
 8. Remove data values from the export before it is committed:
    `.\.venv\Scripts\python.exe scripts\sanitize_riah_markdown.py mappings\rabbit_in_a_hat\mimic_iv_demo_md`

@@ -5,7 +5,7 @@ Bronze → Silver → OMOP CDM v5.4 → data quality gate → Gold, with OHDSI t
 (Athena, WhiteRabbit, Rabbit-in-a-Hat, Usagi, Achilles, DataQualityDashboard, ATLAS) and an
 AWS deployment path (S3, Glue, Glue Data Catalog, Redshift, Terraform).
 
-> Status: **Week 2 complete (2026-12-03, report: `docs/reports/week_2_report.md`)** — OMOP CDM DDL in 9 PostgreSQL schemas; OHDSI Synthea27Nj reference loaded with Spark JDBC and reconciled; Athena vocabulary v20260829 loaded and validated; raw MIMIC-IV Demo and CMS DE-SynPUF Sample 1 staged and profiled with WhiteRabbit; first three mapping specs validated, reviewed (v1.0.0) and drawn in Rabbit-in-a-Hat from the specs; diagnosis mapping rate measured. Nothing below is claimed as done unless the evidence column says so.
+> Status: **Week 3 complete (2026-12-03, report: `docs/reports/week_3_report.md`)** — MIMIC-IV Demo runs through Bronze → Silver → OMOP CDM 5.4 `cdm_mimic` with PySpark (5 tables from 5 tested specs), reconciled 19/19 against an independent SQL implementation, and checked with Achilles and DataQualityDashboard (0 errors, every failure explained). Run order: `docs/runbooks/pipeline_mimic_iv_demo.md`. Week 2 (CDM DDL, vocabulary, staging, profiling, mapping): `docs/reports/week_2_report.md`. Nothing below is claimed as done unless the evidence column says so.
 
 ## Evidence table
 
@@ -29,16 +29,13 @@ AWS deployment path (S3, Glue, Glue Data Catalog, Redshift, Terraform).
 | Reference CDM load with Spark JDBC (Synthea27Nj → `ref_synthea27nj`) | Yes | Yes: 39 tables, 294,203 rows, source = database | Yes | — | `docs/evidence/ref_synthea27nj_load.md` |
 | Reference reconciliation, keys and RI (7 checks) | Yes | Yes: gate PASS; 432/432 columns identical; PKs 28/28; FKs 178 present, 136 validated (42 have dataset orphans) | Yes | — | `docs/evidence/ref_synthea27nj_validation.md`, ADR-004 |
 | Vocabulary load into `vocab` (Athena v20260829, release `v5.0 29-AUG-26`) | Yes | Yes: 10/10 tables, 133,344,754 rows; gate PASS; PKs 5/5, FKs 22/22 validated; UCUM present; CPT4 not included | Yes | — | `docs/evidence/vocabulary_load.md`, `docs/evidence/vocabulary_validation.md` |
-| Bronze ingestion | No | — | — | — | — |
 | Raw data staging (MIMIC-IV Demo → `src_mimic`, CMS DE-SynPUF Sample 1 → `src_cms`) | Yes | Yes: 31/31 tables / 1,398,500 rows and 8/8 tables / 11,494,963 rows; SHA-256 = download manifest; database rows = file records = row counts; CMS sample identity gate PASS | Yes | — | `docs/evidence/staging_src_mimic.md`, `docs/evidence/staging_src_cms.md`, `docs/evidence/cms_sample_checks.md` |
 | WhiteRabbit profiling (v1.0.0, MIN_CELL_COUNT 5) | Yes | Yes: MIMIC 31 tables / 342 fields / 1,398,500 rows; CMS Sample 1 8 tables / 545 fields / 11,494,963 rows (values from 100,000 sampled rows per table) | Yes | — | `docs/evidence/whiterabbit_src_mimic.md`, `docs/evidence/whiterabbit_src_cms.md` |
-| Source-to-target mapping specs: MIMIC PERSON, VISIT_OCCURRENCE, CONDITION_OCCURRENCE (v1.0.0, column-level lineage) | Yes (reviewed 2026-12-03: 8 decisions approved by the project owner) | Yes: gate PASS against DDL, `src_mimic` and vocabulary; 42 lineage links valid; 0 uncovered source values | Yes | — | `config/mappings/mimic_iv_demo/`, `docs/evidence/mapping_specs_mimic_iv_demo.md` |
-| Code quality: ruff lint (rules E, F, W, I, B, UP, S; line length 120) | Yes | Yes: `ruff check scripts` 0 findings; S608/S603 exceptions limited to named scripts with the reason in `pyproject.toml`; downloads accept https only | Yes | — | `pyproject.toml`, `requirements-dev.txt` |
+| Source-to-target mapping specs: MIMIC PERSON, VISIT_OCCURRENCE, CONDITION_OCCURRENCE, OBSERVATION_PERIOD, CDM_SOURCE (v1.0.0, column-level lineage) | Yes (reviewed 2026-12-03: 14 decisions approved by the project owner) | Yes: gate PASS against DDL, `src_mimic` and vocabulary; 0 uncovered source values; all five `tested` (reconciliation 19/19) | Yes | — | `config/mappings/mimic_iv_demo/`, `docs/evidence/mapping_specs_mimic_iv_demo.md` |
+| Code quality: ruff lint (rules E, F, W, I, B, UP, S; line length 120) | Yes | Yes: `ruff check scripts src tests` 0 findings; S608/S603 exceptions limited to named files with the reason in `pyproject.toml`; downloads accept https only | Yes | — | `pyproject.toml`, `requirements-dev.txt` |
 | Vocabulary mapping-rate analysis: MIMIC diagnoses (ICD9CM/ICD10CM → standard concepts) | Yes | Yes: gate PASS on OHDSI DataQualityDashboard v2.9.1 thresholds; source concept 100% of 4,506 rows, standard target 98.8%; projected `condition_occurrence` 3,958 rows, 1.36% concept_id 0 | Yes | — | `scripts/mapping_rate.py`, `config/mappings/coverage.yaml`, `docs/evidence/mapping_rate_mimic_iv_demo.md` |
-| Rabbit-in-a-Hat ETL design document, generated from the YAML specs | Yes | Yes: opened in Rabbit-in-a-Hat v1.0.0, 5 table / 42 field arrows; Markdown export sanitized (no data values) | Yes | — | `scripts/build_riah_spec.py`, `mappings/rabbit_in_a_hat/mimic_iv_demo_md/index.md` |
-| OMOP CDM v5.4 ETL (MIMIC-IV demo) | No | — | — | — | — |
+| Rabbit-in-a-Hat ETL design document, generated from the YAML specs | Yes | Yes: opened in Rabbit-in-a-Hat v1.0.0, 6 table / 47 field arrows from the tested specs; Markdown export sanitized (no data values) | Yes | — | `scripts/build_riah_spec.py`, `mappings/rabbit_in_a_hat/mimic_iv_demo_md/index.md` |
 | Claims ETL (CMS DE-SynPUF) | No | — | — | — | — |
-| Achilles / DQD runs | No | — | — | — | — |
 | Type 2 diabetes RWE cohort | No | — | — | — | — |
 | AWS infrastructure (Terraform) | No | — | — | — | — |
 

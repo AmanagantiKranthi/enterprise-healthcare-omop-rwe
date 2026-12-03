@@ -1,10 +1,12 @@
 # Source Data Mapping Approach to CDMV5.4
 
-![](md_files/image6.png)
+![](md_files/image7.png)
 
 ## Contents
 
 [person](person.md)
+
+[observation_period](observation_period.md)
 
 [visit_occurrence](visit_occurrence.md)
 

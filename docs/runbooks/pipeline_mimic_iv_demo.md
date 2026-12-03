@@ -1,0 +1,62 @@
+# Runbook: MIMIC-IV Demo pipeline, landing → Bronze → Silver → OMOP CDM 5.4 → reconciliation → OHDSI data quality
+
+All commands run in Windows PowerShell from the repository root `D:\enterprise-healthcare-omop-rwe`. Run the steps in
+order. Every step writes an evidence file under `docs/evidence/` and the next step starts only if that file says
+**PASS** (or **RAN** for the OHDSI tools). Every step can be run again: an unchanged input gives the same output,
+and the Silver and OMOP steps replace their output only after their gates pass.
+
+`spark` = `docker compose -f docker/compose.yaml --profile spark run --rm spark`;
+`hades` = `docker compose -f docker/compose.yaml --profile hades run --rm hades`.
+
+## Prerequisites (Weeks 1–2, once)
+
+| Prerequisite | Command or runbook | Check |
+| --- | --- | --- |
+| Landing files and their SHA-256 manifest | `.\.venv\Scripts\python.exe scripts\fetch_sources.py --all` (README quick start) | `docs/evidence/source_row_counts.md` |
+| PostgreSQL container | `docker compose -f docker/compose.yaml up -d omop-postgres` | container `omop-postgres` healthy |
+| Schemas, CDM tables in `cdm_mimic`, vocabulary in `vocab` | `docs/runbooks/cdm_ddl_execution_order.md` | `docs/evidence/schema_inventory.md`, `docs/evidence/vocabulary_validation.md` |
+| Staging schema `src_mimic` (used only by the reconciliation) | `.\.venv\Scripts\python.exe scripts\load_staging.py --source mimic_iv_demo` | `docs/evidence/staging_src_mimic.md` |
+| Spark image | `docker compose -f docker/compose.yaml --profile spark build spark` | `docs/evidence/spark_smoke_test.md` |
+| OHDSI R image | `docker compose -f docker/compose.yaml --profile hades build hades` | build ends with the DataQualityDashboard version check |
+| Credentials | git-ignored `.env` (`scripts/init_env.py`), passed to both containers by `env_file` | never printed or committed |
+
+## Run order
+
+| # | Step | Command | Evidence | Gate |
+| ---: | --- | --- | --- | --- |
+| 0 | Unit tests | `spark python3.11 -m pytest -q` | console | all pass (1 PostgreSQL test is skipped unless `OMOP_TEST_PG=1`) |
+| 1 | Bronze | `spark python3.11 -m omop_lakehouse.ingestion.bronze --source mimic_iv_demo` | `bronze_mimic_iv_demo.md` | rows = Week 1 counts, SHA-256 = download manifest; a file already in the ledger is skipped |
+| 2 | Silver | `spark python3.11 -m omop_lakehouse.silver.build --source mimic_iv_demo` | `silver_mimic_iv_demo.md` | silver + quarantine = bronze per table, quarantine rate ≤ 1% |
+| 3 | Vocabulary snapshot | `spark python3.11 -m omop_lakehouse.silver.vocab_snapshot` | `vocab_snapshot.md` | Parquet rows = PostgreSQL rows; skipped when the release is already there (`--force` writes again) |
+| 4 | OMOP build and load | `spark python3.11 -m omop_lakehouse.omop.build --source mimic_iv_demo` | `omop_cdm_mimic.md` | 21 gates; PostgreSQL rows = Parquet rows |
+| 5 | Constraints (first load only) | `.\.venv\Scripts\python.exe scripts\apply_cdm_ddl.py --step primary_keys --schema cdm_mimic`, then `--step indices`, then `--step foreign_keys`; then step 4 again | `cdm_ddl_execution_log.md` | PK 23/23, indices 49/49, FK 156/156; the rebuild gives the same fingerprints |
+| 6 | Reconciliation | `spark python3.11 -m omop_lakehouse.quality.reconcile --source mimic_iv_demo` | `reconciliation_mimic_iv_demo.md` | 19/19 checks |
+| 7 | Achilles | `hades Rscript ohdsi/achilles/run_achilles.R` | `data/quality/cdm_mimic/achilles/summary.json` (local) | 0 unexpected error reports, 0 result rows below 5 |
+| 8 | DataQualityDashboard | `hades Rscript ohdsi/dqd/run_dqd.R` | `data/quality/cdm_mimic/dqd/run_summary.json` (local) | DQD errors 0 |
+| 9 | Data quality evidence | `spark python3.11 -m omop_lakehouse.quality.dqd_report --cdm cdm_mimic` | `dqd_cdm_mimic.md` | RAN; every failed check explained in `docs/quality/dqd_cdm_mimic_review.md` |
+
+The R scripts default to `--cdm cdm_mimic --results results --vocab vocab`. Steps 7–9 read the CDM in PostgreSQL,
+so run them after step 4 (and step 5 on a first load).
+
+## What each step leaves behind
+
+| Location | Content | In Git |
+| --- | --- | --- |
+| `data/bronze/mimic_iv_demo/<table>/_run_id=<run id>/`, `_ledger.jsonl` | text as received + ingestion columns; SHA-256 ledger | No |
+| `data/silver/mimic_iv_demo/`, `data/quarantine/mimic_iv_demo/` | typed rows; rejected rows with `_reasons` | No |
+| `data/silver/vocab/` | ICD9CM/ICD10CM concepts and 'Maps to' rows of one vocabulary release | No (Athena licence terms) |
+| `data/omop/cdm_mimic/<table>/` | CDM Parquet + `_lineage.json` | No |
+| `data/_runs/<run id>.manifest.json` | inputs, code hash, git HEAD, counts, fingerprints of one run | No |
+| `data/quality/cdm_mimic/` | Achilles and DQD output (holds counts and check SQL) | No |
+| `docs/evidence/*.md` | counts, hashes and fingerprints only | Yes |
+
+## When a step fails
+
+| Symptom | Cause | Fix |
+| --- | --- | --- |
+| A step says "not found (run … first)" | an earlier step was skipped | run the steps in order |
+| Silver FAIL: quarantine rate above 1% | source rows break the schema contract or a rule | read the reasons in `data/quarantine/…/_reasons`; fix the rule or the source, never the gate |
+| OMOP build FAIL on a gate | the output would break the CDM contract; nothing was published | the evidence file names the gate and the table |
+| `TRUNCATE` refused during a reload | foreign keys are in place | the build truncates every `cdm_mimic` table in one statement; do not truncate tables by hand |
+| DQD: `relation results.cohort does not exist` | DQD 2.9.1 looks for COHORT in `cohortDatabaseSchema` | `run_dqd.R` passes `cohortDatabaseSchema = cdm` |
+| `errorReportSql.txt` appears in the repository root | a script ran outside its output folder | the R scripts work inside `data/quality/<cdm>/…`; the file name is git-ignored |
