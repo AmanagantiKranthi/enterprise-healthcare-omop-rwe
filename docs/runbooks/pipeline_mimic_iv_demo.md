@@ -27,7 +27,7 @@ order. Every step writes an evidence file under `docs/evidence/` and the next st
 | 0 | Unit tests | `spark python3.11 -m pytest -q` | console | all pass (1 PostgreSQL test is skipped unless `OMOP_TEST_PG=1`) |
 | 1 | Bronze | `spark python3.11 -m omop_lakehouse.ingestion.bronze --source mimic_iv_demo` | `bronze_mimic_iv_demo.md` | rows = Week 1 counts, SHA-256 = download manifest; a file already in the ledger is skipped |
 | 2 | Silver | `spark python3.11 -m omop_lakehouse.silver.build --source mimic_iv_demo` | `silver_mimic_iv_demo.md` | silver + quarantine = bronze per table, quarantine rate ≤ 1% |
-| 3 | Vocabulary snapshot | `spark python3.11 -m omop_lakehouse.silver.vocab_snapshot` | `vocab_snapshot.md` | Parquet rows = PostgreSQL rows; skipped when the release is already there (`--force` writes again) |
+| 3 | Vocabulary snapshot | `spark python3.11 -m omop_lakehouse.silver.vocab_snapshot` | `vocab_snapshot.md` | Parquet rows = PostgreSQL rows; skipped when the release, the configuration and the custom map are unchanged (`--force` writes again) |
 | 4 | OMOP build and load | `spark python3.11 -m omop_lakehouse.omop.build --source mimic_iv_demo` | `omop_cdm_mimic.md` | 21 gates; PostgreSQL rows = Parquet rows |
 | 5 | Constraints (first load only) | `.\.venv\Scripts\python.exe scripts\apply_cdm_ddl.py --step primary_keys --schema cdm_mimic`, then `--step indices`, then `--step foreign_keys`; then step 4 again | `cdm_ddl_execution_log.md` | PK 23/23, indices 49/49, FK 156/156; the rebuild gives the same fingerprints |
 | 6 | Reconciliation | `spark python3.11 -m omop_lakehouse.quality.reconcile --source mimic_iv_demo` | `reconciliation_mimic_iv_demo.md` | 19/19 checks |
@@ -44,7 +44,7 @@ so run them after step 4 (and step 5 on a first load).
 | --- | --- | --- |
 | `data/bronze/mimic_iv_demo/<table>/_run_id=<run id>/`, `_ledger.jsonl` | text as received + ingestion columns; SHA-256 ledger | No |
 | `data/silver/mimic_iv_demo/`, `data/quarantine/mimic_iv_demo/` | typed rows; rejected rows with `_reasons` | No |
-| `data/silver/vocab/` | ICD9CM/ICD10CM concepts and 'Maps to' rows of one vocabulary release | No (Athena licence terms) |
+| `data/silver/vocab/` | one vocabulary release: source concepts (ICD9CM, ICD10CM, ICD9Proc, ICD10PCS, HCPCS, NDC) and their 'Maps to' rows, UCUM units, the custom SOURCE_TO_CONCEPT_MAP and its targets, drug → ingredient pairs | No (Athena licence terms) |
 | `data/omop/cdm_mimic/<table>/` | CDM Parquet + `_lineage.json` | No |
 | `data/_runs/<run id>.manifest.json` | inputs, code hash, git HEAD, counts, fingerprints of one run | No |
 | `data/quality/cdm_mimic/` | Achilles and DQD output (holds counts and check SQL) | No |

@@ -110,3 +110,54 @@ def test_evidence_has_aggregates_only(spark, repo):
     text = vocab_snapshot.write_evidence(result, ctx).read_text(encoding="utf-8")
     assert "| concept_source | 5 | 5 | ok |" in text and "v5.0 TEST" in text
     assert "name 100" not in text and "A00" not in text
+
+
+WEEK4_CONFIG = """
+sources: {}
+vocabulary:
+  schema: global_temp
+  source_vocabularies: [ICD9CM, ICD10CM]
+  relationship: Maps to
+  unit_vocabularies: [UCUM]
+  source_to_concept_map: config/mappings/stcm.csv
+  drug_ingredient: {vocabularies: [RxNorm], concept_class: Ingredient}
+"""
+STCM_CSV = """source_code,source_concept_id,source_vocabulary_id,source_code_description,target_concept_id,\
+target_vocabulary_id,valid_start_date,valid_end_date,invalid_reason
+50801,0,mimiciv_meas_lab_loinc,A-a gradient,200,LOINC,1970-01-01,2099-12-31,
+Metformin 500mg,0,mimiciv_drug_ndc,metformin,600,RxNorm,1970-01-01,2099-12-31,
+"""
+
+
+def test_week4_tables_units_custom_map_and_ingredients(spark, repo):
+    (repo / "config" / "lakehouse" / "silver.yaml").write_text(WEEK4_CONFIG, encoding="utf-8")
+    (repo / "config" / "mappings").mkdir(parents=True)
+    (repo / "config" / "mappings" / "stcm.csv").write_text(STCM_CSV, encoding="utf-8")
+    extra = [(300, "mg/dL", "Unit", "UCUM", "Unit", "S", "mg/dL"), (600, "metformin 500 MG", "Drug", "RxNorm",
+             "Clinical Drug", "S", "861007"), (601, "metformin", "Drug", "RxNorm", "Ingredient", "S", "6809")]
+    concept = [(i, f"name {i}", d, v, "class", s, c, START, END, r) for i, d, v, s, c, r in CONCEPTS]
+    concept += [(i, n, d, v, k, s, c, START, END, None) for i, n, d, v, k, s, c in extra]
+    spark.createDataFrame(concept, "concept_id int, concept_name string, domain_id string, vocabulary_id string, "
+                          "concept_class_id string, standard_concept string, concept_code string, "
+                          "valid_start_date date, valid_end_date date, invalid_reason string"
+                          ).createOrReplaceGlobalTempView("concept")
+    spark.createDataFrame([(600, 601), (601, 601), (600, 600)], "descendant_concept_id int, ancestor_concept_id int"
+                          ).selectExpr("ancestor_concept_id", "descendant_concept_id"
+                                       ).createOrReplaceGlobalTempView("concept_ancestor")
+    views_vocab = [("None", "v5.0 TEST"), ("ICD9CM", "9"), ("ICD10CM", "10"), ("UCUM", "u"), ("RxNorm", "r")]
+    spark.createDataFrame(views_vocab, "vocabulary_id string, vocabulary_version string"
+                          ).createOrReplaceGlobalTempView("vocabulary")
+    result, _ = snapshot(spark, repo)
+    out = repo / "data" / "silver" / "vocab"
+    assert result["rows"]["stcm"] == {"database": 2, "files": 2}
+    assert [r["concept_id"] for r in spark.read.parquet(str(out / "concept_unit")).collect()] == [300]
+    assert sorted(r["concept_id"] for r in spark.read.parquet(str(out / "stcm_target")).collect()) == [200, 600]
+    pairs = sorted((r["drug_concept_id"], r["ingredient_concept_id"])
+                   for r in spark.read.parquet(str(out / "drug_ingredient")).collect())
+    assert pairs == [(600, 601)]                  # only drugs the custom map or a 'Maps to' row can produce
+    assert len(result["stcm_sha256"]) == 64
+    again, _ = snapshot(spark, repo)
+    assert again["status"] == "skipped"
+    (repo / "config" / "mappings" / "stcm.csv").write_text(STCM_CSV.splitlines()[0] + "\n", encoding="utf-8")
+    changed, _ = snapshot(spark, repo)            # a new custom map is a new snapshot
+    assert changed["status"] == "written" and changed["rows"]["stcm"] == {"database": 0, "files": 0}

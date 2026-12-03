@@ -21,8 +21,10 @@
 #
 # Types, NOT NULL columns, primary keys and foreign keys follow MIT-LCP/mimic-code
 # mimic-iv/buildmimic/postgres/create.sql and constraint.sql @ e3e0310d9ad49dfba7947f630a55e4c7fdfa68f2.
-# Scope: the three tables read by the reviewed OMOP specs (config/mappings/mimic_iv_demo/); other tables are added
-# with their specs.
+# Scope: the tables read by the OMOP specs (config/mappings/mimic_iv_demo/); Week 3: patients, admissions,
+# diagnoses_icd; Week 4 (hosp module, decision D2): d_labitems, labevents, pharmacy, prescriptions, procedures_icd,
+# hcpcsevents, drgcodes. drgcodes has no primary key in mimic-code: its key here, (hadm_id, drg_type), was checked
+# unique on the demo data (2026-12-03) and is enforced as a Silver rule like any key.
 
 sources:
   mimic_iv_demo:
@@ -94,10 +96,158 @@ sources:
              note: "the condition spec maps ICD-9-CM and ICD-10-CM only"}
           - {id: DX-W1, severity: warn, check: "seq_num >= 1", note: "seq_num is a priority starting at 1"}
 
+      d_labitems:
+        columns: {itemid: int, label: string, fluid: string, category: string}
+        required: [itemid]
+        key: [itemid]
+
+      labevents:
+        columns:
+          labevent_id: int
+          subject_id: int
+          hadm_id: int
+          specimen_id: int
+          itemid: int
+          order_provider_id: string
+          charttime: timestamp
+          storetime: timestamp
+          value: string
+          valuenum: double
+          valueuom: string
+          ref_range_lower: double
+          ref_range_upper: double
+          flag: string
+          priority: string
+          comments: string
+        required: [labevent_id, subject_id, specimen_id, itemid]
+        key: [labevent_id]
+        references:
+          - {columns: [subject_id], table: patients}
+          - {columns: [hadm_id], table: admissions}                # NULL for labs outside a hospital stay
+          - {columns: [hadm_id, subject_id], table: admissions}
+          - {columns: [itemid], table: d_labitems}
+        rules:
+          - {id: LAB-1, severity: quarantine, check: "charttime IS NOT NULL",
+             note: "OMOP measurement_date is required; the source DDL allows NULL"}
+          - {id: LAB-W1, severity: warn, check: "ref_range_lower <= ref_range_upper", note: "reference range reversed"}
+
+      pharmacy:
+        columns:
+          subject_id: int
+          hadm_id: int
+          pharmacy_id: int
+          poe_id: string
+          starttime: timestamp
+          stoptime: timestamp
+          medication: string
+          proc_type: string
+          status: string
+          entertime: timestamp
+          verifiedtime: timestamp
+          route: string
+          frequency: string
+          disp_sched: string
+          infusion_type: string
+          sliding_scale: string
+          lockout_interval: string
+          basal_rate: double
+          one_hr_max: string
+          doses_per_24_hrs: double
+          duration: double
+          duration_interval: string
+          expiration_value: int
+          expiration_unit: string
+          expirationdate: timestamp
+          dispensation: string
+          fill_quantity: string
+        required: [subject_id, hadm_id, pharmacy_id, proc_type, entertime]
+        key: [pharmacy_id]
+        references:
+          - {columns: [subject_id], table: patients}
+          - {columns: [hadm_id], table: admissions}
+          - {columns: [hadm_id, subject_id], table: admissions}
+
+      prescriptions:
+        columns:
+          subject_id: int
+          hadm_id: int
+          pharmacy_id: int
+          poe_id: string
+          poe_seq: int
+          order_provider_id: string
+          starttime: timestamp
+          stoptime: timestamp
+          drug_type: string
+          drug: string
+          formulary_drug_cd: string
+          gsn: string
+          ndc: string
+          prod_strength: string
+          form_rx: string
+          dose_val_rx: string
+          dose_unit_rx: string
+          form_val_disp: string
+          form_unit_disp: string
+          doses_per_24_hrs: double
+          route: string
+        required: [subject_id, hadm_id, pharmacy_id, drug_type, drug]
+        key: [pharmacy_id, drug_type, drug]
+        references:
+          - {columns: [subject_id], table: patients}
+          - {columns: [hadm_id], table: admissions}
+          - {columns: [hadm_id, subject_id], table: admissions}
+        rules:
+          - {id: RX-1, severity: quarantine, check: "starttime IS NOT NULL",
+             note: "OMOP drug_exposure_start_date is required; the source DDL allows NULL"}
+          - {id: RX-W1, severity: warn, check: "stoptime >= starttime",
+             note: "stop before start (the transform uses the start as the end)"}
+
+      procedures_icd:
+        columns: {subject_id: int, hadm_id: int, seq_num: int, chartdate: date, icd_code: string, icd_version: smallint}
+        required: [subject_id, hadm_id, seq_num, chartdate, icd_code, icd_version]
+        key: [hadm_id, seq_num, icd_code, icd_version]
+        references:
+          - {columns: [subject_id], table: patients}
+          - {columns: [hadm_id], table: admissions}
+          - {columns: [hadm_id, subject_id], table: admissions}
+        rules:
+          - {id: PR-1, severity: quarantine, check: "icd_version IN (9, 10)",
+             note: "procedures are coded in ICD-9-Proc or ICD-10-PCS"}
+
+      hcpcsevents:
+        columns: {subject_id: int, hadm_id: int, chartdate: date, hcpcs_cd: string, seq_num: int,
+                  short_description: string}
+        required: [subject_id, hadm_id, hcpcs_cd, seq_num]
+        key: [hadm_id, hcpcs_cd, seq_num]
+        references:
+          - {columns: [subject_id], table: patients}
+          - {columns: [hadm_id], table: admissions}
+          - {columns: [hadm_id, subject_id], table: admissions}
+        rules:
+          - {id: HC-W1, severity: warn, check: "chartdate IS NOT NULL",
+             note: "no event date: the transform uses the admission date"}
+
+      drgcodes:
+        columns: {subject_id: int, hadm_id: int, drg_type: string, drg_code: string, description: string,
+                  drg_severity: smallint, drg_mortality: smallint}
+        required: [subject_id, hadm_id, drg_type, drg_code]
+        key: [hadm_id, drg_type]
+        references:
+          - {columns: [subject_id], table: patients}
+          - {columns: [hadm_id], table: admissions}
+          - {columns: [hadm_id, subject_id], table: admissions}
+
 # Vocabulary snapshot (src/omop_lakehouse/silver/vocab_snapshot.py): the part of the OHDSI vocabulary the condition
 # transform needs, read once from PostgreSQL and kept as Parquet next to Silver, so OMOP transforms read files only
 # (the same pattern on AWS: vocabulary in S3, no database call from Glue). Stays local (git-ignored).
 vocabulary:
   schema: vocab
-  source_vocabularies: [ICD9CM, ICD10CM]
+  # Source vocabularies: every concept and its 'Maps to' rows (Week 3: diagnoses; Week 4: procedures, HCPCS, NDC).
+  source_vocabularies: [ICD9CM, ICD10CM, ICD9Proc, ICD10PCS, HCPCS, NDC]
   relationship: Maps to
+  # Week 4 additions:
+  unit_vocabularies: [UCUM]            # concept_unit: lab units matched by concept_code before the custom unit map
+  source_to_concept_map: config/mappings/mimic_iv_demo/source_to_concept_map.csv   # stcm + stcm_target
+  drug_ingredient:                     # drug_ingredient: drug concept -> ingredient, for DRUG_ERA
+    vocabularies: [RxNorm, RxNorm Extension]
+    concept_class: Ingredient

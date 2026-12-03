@@ -8,7 +8,12 @@ Configured in config/lakehouse/silver.yaml (`vocabulary`). Writes data/silver/vo
     concept_source/  every concept of the source vocabularies (valid or not: the spec matches codes first)
     maps_to/         their 'Maps to' relationships with the target concept's domain, vocabulary, class, standard
                      flag and validity (unfiltered: the transform applies the spec's validity rules)
-    _snapshot.json   vocabulary release, run id, row counts
+    concept_unit/    concepts of the unit vocabularies (UCUM), matched by code to source units      (optional)
+    stcm/            the project's SOURCE_TO_CONCEPT_MAP rows (a committed CSV, scripts/custom_mappings.py)  (optional)
+    stcm_target/     the target concepts of those rows                                              (optional)
+    drug_ingredient/ drug concept -> ingredient (concept_ancestor), for the drugs the NDC 'Maps to' rows and the
+                     custom map can produce; used for DRUG_ERA                                      (optional)
+    _snapshot.json   vocabulary release, run id, row counts, SHA-256 of the custom map CSV
 Each table's rows are counted in PostgreSQL and in the written files; they must be equal. The whole folder is
 swapped in only after both checks pass. Skipped when the same release is already there (unless --force).
 Evidence (aggregate counts only): docs/evidence/vocab_snapshot.md. Vocabulary files stay local (git-ignored).
@@ -17,6 +22,8 @@ Evidence (aggregate counts only): docs/evidence/vocab_snapshot.md. Vocabulary fi
 from __future__ import annotations
 
 import argparse
+import csv
+import hashlib
 import json
 import shutil
 import sys
@@ -51,9 +58,49 @@ def literal(value: str) -> str:
     return "'" + value.replace("'", "''") + "'"
 
 
-def queries(cfg: dict[str, Any]) -> dict[str, str]:
+def stcm_rows(cfg: dict[str, Any]) -> list[dict[str, str]]:
+    """The committed SOURCE_TO_CONCEPT_MAP CSV (empty list when not configured)."""
+    if not cfg.get("source_to_concept_map"):
+        return []
+    path = repo_root() / cfg["source_to_concept_map"]
+    if not path.exists():
+        raise SnapshotError(f"{cfg['source_to_concept_map']} not found (run scripts/custom_mappings.py)")
+    with path.open(encoding="utf-8", newline="") as handle:
+        return list(csv.DictReader(handle))
+
+
+def id_list(ids: list[int]) -> str:
+    return ", ".join(str(int(i)) for i in sorted(set(ids))) or "NULL"
+
+
+def queries(cfg: dict[str, Any], stcm_targets: list[int] = ()) -> dict[str, str]:
     schema = jdbc.check_identifier(cfg["schema"])
     vocabularies = ", ".join(literal(v) for v in cfg["source_vocabularies"])
+    concept_columns = ("concept_id, concept_name, domain_id, vocabulary_id, concept_class_id, standard_concept, "
+                       "concept_code, valid_start_date, valid_end_date, invalid_reason")
+    extra = {}
+    if cfg.get("unit_vocabularies"):
+        units = ", ".join(literal(v) for v in cfg["unit_vocabularies"])
+        extra["concept_unit"] = f"SELECT {concept_columns} FROM {schema}.concept WHERE vocabulary_id IN ({units})"
+    if cfg.get("source_to_concept_map"):
+        extra["stcm_target"] = (f"SELECT {concept_columns} FROM {schema}.concept "
+                                f"WHERE concept_id IN ({id_list(list(stcm_targets))})")
+    if cfg.get("drug_ingredient"):
+        drug = cfg["drug_ingredient"]
+        drug_vocabularies = ", ".join(literal(v) for v in drug["vocabularies"])
+        extra["drug_ingredient"] = (
+            "SELECT DISTINCT ca.descendant_concept_id AS drug_concept_id, ca.ancestor_concept_id AS "
+            f"ingredient_concept_id FROM {schema}.concept_ancestor ca "
+            f"JOIN {schema}.concept a ON a.concept_id = ca.ancestor_concept_id "
+            f"AND a.vocabulary_id IN ({drug_vocabularies}) AND a.concept_class_id = {literal(drug['concept_class'])} "
+            "AND a.standard_concept = 'S' AND a.invalid_reason IS NULL "
+            "WHERE ca.descendant_concept_id IN ("
+            f"SELECT r.concept_id_2 FROM {schema}.concept_relationship r "
+            f"JOIN {schema}.concept s ON s.concept_id = r.concept_id_1 "
+            f"JOIN {schema}.concept t ON t.concept_id = r.concept_id_2 AND t.domain_id = 'Drug' "
+            f"WHERE s.vocabulary_id IN ({vocabularies}) AND r.relationship_id = {literal(cfg['relationship'])} "
+            f"UNION SELECT concept_id FROM {schema}.concept WHERE concept_id IN ({id_list(list(stcm_targets))}) "
+            "AND domain_id = 'Drug')")
     return {
         "concept_source": (
             "SELECT concept_id, concept_name, domain_id, vocabulary_id, concept_class_id, standard_concept, "
@@ -67,13 +114,15 @@ def queries(cfg: dict[str, Any]) -> dict[str, str]:
             f"JOIN {schema}.concept s ON s.concept_id = r.concept_id_1 "
             f"JOIN {schema}.concept t ON t.concept_id = r.concept_id_2 "
             f"WHERE s.vocabulary_id IN ({vocabularies}) AND r.relationship_id = {literal(cfg['relationship'])}"),
+        **extra,
     }
 
 
 def release(read: Reader, cfg: dict[str, Any]) -> dict[str, str]:
     """Vocabulary versions: the release ('None' row) and each source vocabulary."""
     schema = jdbc.check_identifier(cfg["schema"])
-    wanted = ["None", *cfg["source_vocabularies"]]
+    wanted = ["None", *cfg["source_vocabularies"], *cfg.get("unit_vocabularies", []),
+              *cfg.get("drug_ingredient", {}).get("vocabularies", [])]
     rows = read(f"SELECT vocabulary_id, vocabulary_version FROM {schema}.vocabulary "
                 f"WHERE vocabulary_id IN ({', '.join(literal(v) for v in wanted)})").collect()
     versions = {r["vocabulary_id"]: r["vocabulary_version"] for r in rows}
@@ -121,8 +170,12 @@ def run_snapshot(spark: SparkSession, read: Reader, *, force: bool = False,
     cfg = load_config()
     with run.step("vocab_snapshot", schema=cfg["schema"], vocabularies=cfg["source_vocabularies"]) as record:
         versions = release(read, cfg)
+        stcm = stcm_rows(cfg)
+        stcm_sha = (hashlib.sha256((repo_root() / cfg["source_to_concept_map"]).read_bytes()).hexdigest()
+                    if stcm else None)
         existing = current()
-        same = existing and existing["versions"] == versions and existing["config"] == cfg
+        same = (existing and existing["versions"] == versions and existing["config"] == cfg
+                and existing.get("stcm_sha256") == stcm_sha)
         if same and not force:
             # statistics recomputed from the files, so the evidence always reflects the current code
             stats = summary(spark.read.parquet(str(snapshot_dir() / "concept_source")),
@@ -136,7 +189,24 @@ def run_snapshot(spark: SparkSession, read: Reader, *, force: bool = False,
         published = False
         try:
             rows: dict[str, dict[str, int]] = {}
-            for name, sql in queries(cfg).items():
+            if cfg.get("source_to_concept_map"):
+                columns = ["source_code", "source_concept_id", "source_vocabulary_id", "source_code_description",
+                           "target_concept_id", "target_vocabulary_id", "valid_start_date", "valid_end_date",
+                           "invalid_reason"]
+                frame = spark.createDataFrame([[r[c] for c in columns] for r in stcm],
+                                              ", ".join(f"{c} string" for c in columns))
+                frame = (frame.withColumn("source_concept_id", F.col("source_concept_id").cast("int"))
+                         .withColumn("target_concept_id", F.col("target_concept_id").cast("int"))
+                         .withColumn("valid_start_date", F.to_date("valid_start_date"))
+                         .withColumn("valid_end_date", F.to_date("valid_end_date"))
+                         .withColumn("invalid_reason", F.expr("nullif(invalid_reason, '')")))
+                frame.coalesce(1).write.mode("errorifexists").parquet(str(tmp / "stcm"))
+                in_files = spark.read.parquet(str(tmp / "stcm")).count()
+                rows["stcm"] = {"database": len(stcm), "files": in_files}      # "database" = rows in the CSV
+                if in_files != len(stcm):
+                    raise SnapshotError(f"stcm: {len(stcm):,} rows in the CSV, {in_files:,} in the files")
+            stcm_targets = [int(r["target_concept_id"]) for r in stcm]
+            for name, sql in queries(cfg, stcm_targets).items():
                 in_db = read(f"SELECT count(*) AS n FROM ({sql}) q").first()["n"]
                 read(sql).coalesce(1).write.mode("errorifexists").parquet(str(tmp / name))
                 in_files = spark.read.parquet(str(tmp / name)).count()
@@ -144,8 +214,13 @@ def run_snapshot(spark: SparkSession, read: Reader, *, force: bool = False,
                 if in_db != in_files:
                     raise SnapshotError(f"{name}: {in_db:,} rows in the database, {in_files:,} in the files")
             stats = summary(spark.read.parquet(str(tmp / "concept_source")), spark.read.parquet(str(tmp / "maps_to")))
+            if cfg.get("source_to_concept_map"):
+                missing = set(stcm_targets) - {r["concept_id"] for r in
+                                               spark.read.parquet(str(tmp / "stcm_target")).collect()}
+                if missing:
+                    raise SnapshotError(f"stcm targets not in the vocabulary: {sorted(missing)[:10]}")
             result = {"run_id": run.run_id, "created_at": utc_now(), "config": cfg, "versions": versions,
-                      "rows": rows, **stats}
+                      "stcm_sha256": stcm_sha, "rows": rows, **stats}
             (tmp / "_snapshot.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
             old = target.with_name(f".old-vocab-{run.run_id}")
             if target.exists():
@@ -174,8 +249,10 @@ def write_evidence(result: dict[str, Any], run: RunContext) -> Path:
         f"{', '.join(result['config']['source_vocabularies'])}; relationship "
         f"'{result['config']['relationship']}' |",
         f"| Release | {result['versions']['None']} |",
-        "| Output | `data/silver/vocab/concept_source/`, `data/silver/vocab/maps_to/`, `_snapshot.json` |", "",
-        "| Table | Rows in PostgreSQL | Rows in Parquet | Check |", "| --- | ---: | ---: | --- |"]
+        f"| Output | `data/silver/vocab/<table>/` ({', '.join(result['rows'])}), `_snapshot.json` |",
+        f"| Custom map | {'`' + result['config']['source_to_concept_map'] + '` SHA-256 `' + result['stcm_sha256'][:16] + '`' if result.get('stcm_sha256') else '-'} |",  # noqa: E501
+        "",
+        "| Table | Rows in PostgreSQL (stcm: in the CSV) | Rows in Parquet | Check |", "| --- | ---: | ---: | --- |"]
     for name, r in result["rows"].items():
         check = "ok" if r["database"] == r["files"] else "MISMATCH"
         lines.append(f"| {name} | {r['database']:,} | {r['files']:,} | {check} |")
