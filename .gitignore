@@ -46,6 +46,8 @@ mappings/usagi/*.ini
 mappings/whiterabbit/**/*.xlsx
 mappings/rabbit_in_a_hat/**/*.json.gz
 mappings/rabbitinahat/**/*.json.gz
+# Usagi input files list source codes with their frequencies (scripts/mapping_rate.py): local only.
+mappings/usagi/input/
 
 # Third-party tools downloaded by scripts/fetch_tools.py (pinned in config/tools/tools.yaml).
 # Anchored to the repository root: an unanchored "tools/" would also hide config/tools/.

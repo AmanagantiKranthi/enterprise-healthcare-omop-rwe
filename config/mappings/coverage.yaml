@@ -1,0 +1,36 @@
+# Data-level vocabulary mapping coverage, measured by scripts/mapping_rate.py on the staging data.
+#
+# Each entry restates, in machine-readable form, the concept-matching rule of the mapping spec it names
+# (spec keys derived.source_vocabulary, source_concept, standard_target, domain_routing). If the spec rule
+# changes, change the entry too; the script prints the spec version it was checked against.
+#
+# code_match:
+#   ignore_dots - REPLACE(concept.concept_code, '.', '') = TRIM(source code)  (MIMIC stores ICD codes without the dot)
+#   exact       - concept.concept_code = TRIM(source code)
+#
+# gate: the OHDSI DataQualityDashboard v2.9.1 thresholds (inst/csv/OMOP_CDMv5.4_Field_Level.csv, commit
+# 321dc449) for the target fields, applied to the projected target rows: percent of rows with concept_id 0.
+
+sources:
+  mimic_iv_demo:
+    schema: src_mimic
+    entries:
+      - name: diagnoses
+        spec: condition_occurrence
+        table: diagnoses_icd
+        code: icd_code
+        vocabulary:
+          field: icd_version
+          values: {"9": ICD9CM, "10": ICD10CM}
+        code_match: ignore_dots
+        target_domain: Condition
+        source_name:                   # titles for the local Usagi input file (not committed)
+          table: d_icd_diagnoses
+          code: icd_code
+          version: icd_version
+          title: long_title
+        gate:
+          standard_concept_field: condition_concept_id   # DQD standardConceptRecordCompleteness
+          standard_max_percent_zero: 5
+          source_concept_field: condition_source_concept_id   # DQD sourceConceptRecordCompleteness
+          source_max_percent_zero: 10

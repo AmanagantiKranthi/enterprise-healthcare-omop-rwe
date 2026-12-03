@@ -97,6 +97,41 @@ standard concept of the expected domain. Lookup coverage
 on the real staging data is reported (WARN when a source value is not covered).
 Evidence: `docs/evidence/mapping_specs_mimic_iv_demo.md`.
 
+Data-level vocabulary mapping rate (pre-ETL projection of the condition mapping, rule restated in
+`config/mappings/coverage.yaml`):
+
+```powershell
+.\.venv\Scripts\python.exe scripts\mapping_rate.py --source mimic_iv_demo
+```
+
+For every `diagnoses_icd` row: source concept (ICD9CM/ICD10CM, code matched without the dot), standard targets
+('Maps to'), and where the row goes (Condition → `condition_occurrence`; other domains → their own tables; no
+target → `condition_occurrence` with concept_id 0). Gate: OHDSI DataQualityDashboard v2.9.1 thresholds on the
+projected `condition_occurrence` rows (`condition_concept_id` = 0 at most 5%, `condition_source_concept_id` = 0 at
+most 10%). Evidence: `docs/evidence/mapping_rate_mimic_iv_demo.md` (counts only). Unmapped codes with frequency and
+title go to `mappings/usagi/input/` (Usagi input, local only, git-ignored).
+
+Result on 2026-12-03 (vocabulary `v5.0 29-AUG-26`), gate PASS:
+
+| Measure | ICD9CM | ICD10CM | Total |
+| --- | ---: | ---: | ---: |
+| Source rows / codes | 2,193 / 740 | 2,313 / 734 | 4,506 / 1,474 |
+| Rows with a source concept | 100.0% | 100.0% | 100.0% |
+| Rows with a standard target | 99.5% | 98.1% | 98.8% |
+| Rows with a target in Condition | 81.6% | 81.5% | 81.6% |
+| Rows mapped only outside Condition (rows / codes) | 392 / 123 | 384 / 106 | 776 / 229 |
+| Codes with more than one standard target | 39 | 62 | 101 |
+| Projected `condition_occurrence` rows / concept_id 0 | 1,872 / 11 | 2,086 / 43 | 3,958 / 54 (1.36%) |
+
+- The 54 rows with concept_id 0 come from 23 codes that have a source concept but no standard 'Maps to' (local
+  Usagi input).
+- Targets outside Condition (source rows × targets): Observation 744, Procedure 36, Measurement 32, Episode 4.
+  These diagnoses are lost unless OBSERVATION (and PROCEDURE_OCCURRENCE, MEASUREMENT) specs route them.
+- Reconciliation the Week 3 ETL must reproduce: 4,506 source rows = 3,958 condition rows + 816 rows in other
+  domains − 268 extra rows from one-to-many 'Maps to'.
+- 1,474 codes here vs 1,472 distinct `icd_code` in WhiteRabbit: two code strings exist in both ICD9 and ICD10,
+  and the vocabulary is part of the key.
+
 ### Result on 2026-12-03 (specs version 0.1.0, status draft)
 
 Gate PASS for all three specs: every target column has a rule, every source field exists, and all 26 distinct

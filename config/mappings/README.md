@@ -23,3 +23,6 @@ contract the ETL (Week 3, PySpark) implements and the tests check. Specs are val
 Every `{concept_id, domain}` in a spec must be a valid standard concept of that domain in the loaded
 vocabulary. `reference_candidates` are targets copied from a reference ETL that are not used until the
 validator shows they fit.
+
+`config/mappings/coverage.yaml` is not a spec: it restates each spec's concept-matching rule in machine-readable form for
+`scripts/mapping_rate.py` (data-level mapping coverage, gated by OHDSI DataQualityDashboard thresholds).
