@@ -5,7 +5,7 @@ Bronze → Silver → OMOP CDM v5.4 → data quality gate → Gold, with OHDSI t
 (Athena, WhiteRabbit, Rabbit-in-a-Hat, Usagi, Achilles, DataQualityDashboard, ATLAS) and an
 AWS deployment path (S3, Glue, Glue Data Catalog, Redshift, Terraform).
 
-> Status: **Week 2 in progress (2026-12-03)** — OMOP CDM DDL in 9 PostgreSQL schemas; OHDSI Synthea27Nj reference loaded with Spark JDBC and reconciled; Athena vocabulary v20260829 loaded and validated; raw MIMIC/CMS staged and profiled with WhiteRabbit; first three mapping specs validated (draft) and drawn in Rabbit-in-a-Hat from the specs. Nothing below is claimed as done unless the evidence column says so.
+> Status: **Week 2 in progress (2026-12-03)** — OMOP CDM DDL in 9 PostgreSQL schemas; OHDSI Synthea27Nj reference loaded with Spark JDBC and reconciled; Athena vocabulary v20260829 loaded and validated; raw MIMIC-IV Demo and CMS DE-SynPUF Sample 1 staged and profiled with WhiteRabbit; first three mapping specs validated (draft) and drawn in Rabbit-in-a-Hat from the specs. Nothing below is claimed as done unless the evidence column says so.
 
 ## Evidence table
 
@@ -13,7 +13,7 @@ AWS deployment path (S3, Glue, Glue Data Catalog, Redshift, Terraform).
 | --- | --- | --- | --- | --- | --- |
 | Local environment inventory | Yes | — | Yes | — | `docs/environment.md` |
 | Source registry with pinned checksums | Yes | Yes | Yes | — | `config/sources/source_registry.yaml` |
-| Open-dataset download with SHA-256 verification | Yes | Yes: 5 sources, 0 checksum mismatches | Yes | — | `scripts/fetch_sources.py` |
+| Open-dataset download with SHA-256 verification | Yes | Yes: 6 sources, 0 checksum mismatches (CMS publishes no checksums: Sample 1 pinned on first download, then re-verified) | Yes | — | `scripts/fetch_sources.py`, `config/sources/source_registry.yaml` |
 | Source validation and row counts | Yes | Yes: 8 of 8 reference counts match | Yes | — | `docs/evidence/source_row_counts.md` |
 | MIMIC raw demo vs OHDSI OMOP demo patient overlap | Yes | Yes: 100 / 100 / 100 identical | Yes | — | `docs/evidence/mimic_patient_overlap.md` |
 | Spark runtime in Docker (Python 3.11, Spark 3.5.6, Java 17; Glue 5.1 versions) | Yes | Yes: smoke test 5/5 | Yes | — | `docker/spark/Dockerfile`, `scripts/spark_smoke_test.py`, ADR-003 |
@@ -23,8 +23,8 @@ AWS deployment path (S3, Glue, Glue Data Catalog, Redshift, Terraform).
 | Reference reconciliation, keys and RI (7 checks) | Yes | Yes: gate PASS; 432/432 columns identical; PKs 28/28; FKs 178 present, 136 validated (42 have dataset orphans) | Yes | — | `docs/evidence/ref_synthea27nj_validation.md`, ADR-004 |
 | Vocabulary load into `vocab` (Athena v20260829, release `v5.0 29-AUG-26`) | Yes | Yes: 10/10 tables, 133,344,754 rows; gate PASS; PKs 5/5, FKs 22/22 validated; UCUM present; CPT4 not included | Yes | — | `docs/evidence/vocabulary_load.md`, `docs/evidence/vocabulary_validation.md` |
 | Bronze ingestion | No | — | — | — | — |
-| Raw data staging (MIMIC-IV Demo → `src_mimic`, CMS DE_0 fixture → `src_cms`) | Yes | Yes: 31/31 and 8/8 tables; SHA-256 = Week 1 manifest; database rows = file records = Week 1 counts | Yes | — | `docs/evidence/staging_src_mimic.md`, `docs/evidence/staging_src_cms.md` |
-| WhiteRabbit profiling (v1.0.0, MIN_CELL_COUNT 5) | Yes | Yes: MIMIC 31 tables / 342 fields / 1,398,500 rows; CMS 8 tables / 545 fields | Yes | — | `docs/evidence/whiterabbit_src_mimic.md`, `docs/evidence/whiterabbit_src_cms.md` |
+| Raw data staging (MIMIC-IV Demo → `src_mimic`, CMS DE-SynPUF Sample 1 → `src_cms`) | Yes | Yes: 31/31 tables / 1,398,500 rows and 8/8 tables / 11,494,963 rows; SHA-256 = download manifest; database rows = file records = row counts; CMS sample identity gate PASS | Yes | — | `docs/evidence/staging_src_mimic.md`, `docs/evidence/staging_src_cms.md`, `docs/evidence/cms_sample_checks.md` |
+| WhiteRabbit profiling (v1.0.0, MIN_CELL_COUNT 5) | Yes | Yes: MIMIC 31 tables / 342 fields / 1,398,500 rows; CMS Sample 1 8 tables / 545 fields / 11,494,963 rows (values from 100,000 sampled rows per table) | Yes | — | `docs/evidence/whiterabbit_src_mimic.md`, `docs/evidence/whiterabbit_src_cms.md` |
 | Source-to-target mapping specs: MIMIC PERSON, VISIT_OCCURRENCE, CONDITION_OCCURRENCE (v0.2.0, column-level lineage) | Yes (draft) | Yes: gate PASS against DDL, `src_mimic` and vocabulary; 42 lineage links valid; 0 uncovered source values | Yes | — | `config/mappings/mimic_iv_demo/`, `docs/evidence/mapping_specs_mimic_iv_demo.md` |
 | Rabbit-in-a-Hat ETL design document, generated from the YAML specs | Yes | Yes: opened in Rabbit-in-a-Hat v1.0.0, 5 table / 42 field arrows; Markdown export sanitized (no data values) | Yes | — | `scripts/build_riah_spec.py`, `mappings/rabbit_in_a_hat/mimic_iv_demo_md/index.md` |
 | OMOP CDM v5.4 ETL (MIMIC-IV demo) | No | — | — | — | — |

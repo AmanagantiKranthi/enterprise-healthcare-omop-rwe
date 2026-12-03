@@ -13,10 +13,15 @@ Outputs:
 
 Usage (repository root):
     .\\.venv\\Scripts\\python.exe scripts\\validate_sources.py
+    .\\.venv\\Scripts\\python.exe scripts\\validate_sources.py --source cms_desynpuf_sample1
+
+--source validates only the named sources; the evidence file still lists every source, the others taken
+from their last row-count file.
 """
 
 from __future__ import annotations
 
+import argparse
 import csv
 import gzip
 import hashlib
@@ -216,11 +221,19 @@ def write_evidence(results: list[dict[str, Any]]) -> None:
     EVIDENCE_PATH.write_text("\n".join(lines), encoding="utf-8")
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Validate downloaded sources and record row counts.")
+    parser.add_argument("--source", nargs="+", metavar="ID", help="validate only these source ids")
+    args = parser.parse_args(argv)
+
     manifests = sorted(MANIFEST_DIR.glob("*.json"))
     manifests = [m for m in manifests if not m.name.endswith(".rowcounts.json")]
     if not manifests:
         print("No manifests found. Run scripts/fetch_sources.py first.", file=sys.stderr)
+        return 2
+    unknown = sorted(set(args.source or []) - {m.stem for m in manifests})
+    if unknown:
+        print(f"No download manifest for: {', '.join(unknown)}", file=sys.stderr)
         return 2
 
     con = duckdb.connect()
@@ -228,8 +241,12 @@ def main() -> int:
     problems = 0
     for manifest_path in manifests:
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-        result = validate_source(con, manifest)
         out_path = MANIFEST_DIR / f"{manifest['source_id']}.rowcounts.json"
+        if args.source and manifest["source_id"] not in args.source:
+            if out_path.exists():  # not re-validated: keep its last result in the evidence file
+                results.append(json.loads(out_path.read_text(encoding="utf-8")))
+            continue
+        result = validate_source(con, manifest)
         out_path.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
         results.append(result)
 

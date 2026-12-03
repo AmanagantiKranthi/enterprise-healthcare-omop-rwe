@@ -2,16 +2,18 @@
 
 Usage (repository root, Windows host .venv):
     .\\.venv\\Scripts\\python.exe scripts\\load_staging.py --source mimic_iv_demo
-    .\\.venv\\Scripts\\python.exe scripts\\load_staging.py --source etl_cms_de0
+    .\\.venv\\Scripts\\python.exe scripts\\load_staging.py --source cms_desynpuf_sample1
 
-Configuration: config/staging/sources.yaml. For every file:
-  1. SHA-256 must equal the Week 1 download manifest (chain of custody from download to database).
+Configuration: config/staging/sources.yaml. For every file (or zip `archive` holding exactly one CSV, which is
+read straight from the zip; zipfile checks the member's CRC-32 on every full read):
+  1. SHA-256 (of the zip, for an archive) must equal the download manifest (chain of custody from download
+     to database).
   2. Header -> column names in lower case; each must be a safe identifier; no duplicates.
   3. Records are counted with Python's csv module (quoted line breaks count as one record).
   4. One transaction: DROP TABLE IF EXISTS, CREATE TABLE (all columns TEXT), COMMENT with the source file
      and its SHA-256, COPY ... FROM STDIN (FORMAT csv, HEADER) streamed from the file (.gz is decompressed
      on the fly), ANALYZE.
-  5. Database rows must equal the file's records and the Week 1 row count.
+  5. Database rows must equal the file's records and the row count from scripts/validate_sources.py.
 Tables in the schema that the configuration does not produce are reported, not dropped.
 Evidence: docs/evidence/staging_<schema>.md (overwritten on every run). Counts and names only.
 """
@@ -27,6 +29,8 @@ import json
 import re
 import sys
 import time
+import zipfile
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -54,8 +58,29 @@ def sha256_of(path: Path) -> str:
     return digest.hexdigest()
 
 
-def header_and_records(path: Path) -> tuple[list[str], int]:
-    with opener(path) as raw, io.TextIOWrapper(raw, encoding="utf-8", newline="") as text:
+def csv_member(path: Path) -> str:
+    """Name of the single CSV inside a zip (macOS metadata ignored); anything else is an error."""
+    with zipfile.ZipFile(path) as archive:
+        names = [i.filename for i in archive.infolist() if not i.is_dir() and i.filename.lower().endswith(".csv")
+                 and "__MACOSX" not in i.filename and not i.filename.rsplit("/", 1)[-1].startswith("._")]
+    if len(names) != 1:
+        raise ValueError(f"expected exactly one CSV in {path.name}, found {names}")
+    return names[0]
+
+
+@contextmanager
+def open_data(path: Path, member: str | None):
+    """Binary stream of a plain file, a .gz file, or one member of a zip."""
+    if member is None:
+        with opener(path) as handle:
+            yield handle
+    else:
+        with zipfile.ZipFile(path) as archive, archive.open(member) as handle:
+            yield handle
+
+
+def header_and_records(path: Path, member: str | None = None) -> tuple[list[str], int]:
+    with open_data(path, member) as raw, io.TextIOWrapper(raw, encoding="utf-8", newline="") as text:
         reader = csv.reader(text)
         header = next(reader)
         records = sum(1 for _ in reader)
@@ -66,6 +91,9 @@ def resolve_files(spec: dict, landing: Path) -> list[tuple[str, Path, str]]:
     """(table, file, comment) for every configured file, sorted by table."""
     out = []
     for item in spec["files"]:
+        if "archive" in item:
+            out.append((item["table"], landing / item["archive"], item.get("comment", "")))
+            continue
         paths = sorted(landing.glob(item["glob"])) if "glob" in item else [landing / item["path"]]
         for path in paths:
             stem = path.name.split(".")[0].lower()
@@ -86,9 +114,9 @@ def main(argv: list[str] | None = None) -> int:
     landing = REPO_ROOT / spec["landing"]
     manifest = {f["path"]: f["sha256"] for f in
                 json.loads((REPO_ROOT / spec["manifest"]).read_text(encoding="utf-8"))["files"]}
-    week1 = {t["file"]: t["rows"] for t in
-             json.loads((REPO_ROOT / spec["rowcounts"]).read_text(encoding="utf-8"))["tables"]
-             if not t.get("container")}
+    # validate_sources.py counts plain files under container "" and zip members under the zip's stem
+    week1 = {(t.get("container") or "", t["file"]): t["rows"] for t in
+             json.loads((REPO_ROOT / spec["rowcounts"]).read_text(encoding="utf-8"))["tables"]}
     files = resolve_files(spec, landing)
     if not files:
         print(f"No files found under {landing}", file=sys.stderr)
@@ -106,11 +134,19 @@ def main(argv: list[str] | None = None) -> int:
         _pg.check_identifier(table)
         rel = path.relative_to(landing).as_posix()
         t_table = time.perf_counter()
-        problem = None
-        sha = sha256_of(path)
-        if manifest.get(rel) != sha:
+        problem, member, header, records = None, None, [], 0
+        sha = sha256_of(path) if path.exists() else None
+        if sha is None:
+            problem = "file not found"
+        elif manifest.get(rel) != sha:
             problem = "SHA-256 does not match the Week 1 manifest" if rel in manifest else "not in the Week 1 manifest"
-        header, records = header_and_records(path)
+        if not problem:
+            try:
+                member = csv_member(path) if path.suffix.lower() == ".zip" else None
+                header, records = header_and_records(path, member)
+            except (ValueError, zipfile.BadZipFile) as exc:
+                problem = str(exc)
+        shown_file = f"{rel}!{member}" if member else rel
         bad = [h for h in header if not IDENT.match(h)]
         if not problem and (bad or len(set(header)) != len(header)):
             problem = f"unusable header names: {bad or 'duplicates'}"
@@ -121,15 +157,15 @@ def main(argv: list[str] | None = None) -> int:
                 f"DROP TABLE IF EXISTS {schema}.{table};\n"
                 f"CREATE TABLE {schema}.{table} ({', '.join(f'{h} text' for h in header)});\n"
                 f"COMMENT ON TABLE {schema}.{table} IS "
-                f"'{note}source {spec['landing']}/{rel}; sha256 {sha}; loaded as received (all TEXT)';\n"
+                f"'{note}source {spec['landing']}/{shown_file}; sha256 {sha}; loaded as received (all TEXT)';\n"
                 f"COPY {schema}.{table} ({', '.join(header)}) FROM STDIN WITH (FORMAT csv, HEADER true);")
-            with opener(path) as data:
+            with open_data(path, member) as data:
                 result = _pg.copy_stream(sql_before, data, f"ANALYZE {schema}.{table};")
             if result.returncode != 0:
                 problem = " | ".join(result.stderr.strip().splitlines()[-2:]) or "psql failed"
             else:
                 db_rows = int(_pg.query(f"SELECT count(*) FROM {schema}.{table}")[0][0])
-        expected_w1 = week1.get(rel)
+        expected_w1 = week1.get((path.stem, member) if member else ("", rel))
         ok = problem is None and db_rows == records == expected_w1
         failed |= not ok
         seconds = time.perf_counter() - t_table
@@ -137,7 +173,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"{'PASS' if ok else 'FAIL'}  {table:<28} cols {len(header):>3}  file {records:>9,}  "
               f"database {shown:>9}  week1 {expected_w1 if expected_w1 is not None else '-':>9}"
               + (f"  {problem}" if problem else ""))
-        results.append({"table": table, "file": rel, "columns": len(header), "records": records,
+        results.append({"table": table, "file": shown_file, "columns": len(header), "records": records,
                         "db_rows": db_rows, "week1": expected_w1, "sha_ok": manifest.get(rel) == sha,
                         "ok": ok, "problem": problem, "seconds": seconds})
 
@@ -157,7 +193,7 @@ def main(argv: list[str] | None = None) -> int:
         f"| Duration | {seconds:.1f} s |",
         f"| Landing folder | `{spec['landing']}` |",
         "| Method | per file, one transaction: DROP, CREATE (all TEXT), COMMENT, COPY FROM STDIN "
-        "(CSV, header; .gz decompressed on the fly), ANALYZE |",
+        "(CSV, header; .gz decompressed and zip members read on the fly), ANALYZE |",
         f"| Tables | {len(results)} loaded; {sum(r['db_rows'] or 0 for r in results):,} rows |",
         f"| Tables in schema not produced by this configuration | {', '.join(extra) if extra else 'none'} |", "",
         "| Table | Source file | SHA-256 vs Week 1 | Columns | File records | Database rows | Week 1 rows | Result |",

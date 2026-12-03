@@ -7,21 +7,47 @@ Order: staging load → WhiteRabbit scan → Rabbit-in-a-Hat design → YAML map
 
 ```powershell
 .\.venv\Scripts\python.exe scripts\load_staging.py --source mimic_iv_demo   # 31 tables, 1,398,500 rows
-.\.venv\Scripts\python.exe scripts\load_staging.py --source etl_cms_de0     # 8 tables, 14 rows (structure only)
 ```
 
-Evidence: `docs/evidence/staging_src_mimic.md`, `docs/evidence/staging_src_cms.md`.
+CMS DE-SynPUF Sample 1 → `src_cms` (replaced the 2-beneficiary ETL-CMS DE_0 fixture on 2026-12-03; the fixture stays
+in `data/landing/etl_cms_de0` for the golden test):
+
+```powershell
+.\.venv\Scripts\python.exe scripts\fetch_sources.py --source cms_desynpuf_sample1      # 8 zips from cms.gov
+.\.venv\Scripts\python.exe scripts\validate_sources.py --source cms_desynpuf_sample1   # unzip check + row counts
+.\.venv\Scripts\python.exe scripts\load_staging.py --source cms_desynpuf_sample1       # CSV streamed from each zip
+.\.venv\Scripts\python.exe scripts\check_cms_sample.py                                 # sample identity gate
+```
+
+- CMS publishes no checksums. The first download is recorded as `no_reference`; its SHA-256 is then pinned in
+  `config/sources/source_registry.yaml`, and every later download must match it.
+- The CMS page links the 2010 beneficiary file of Sample 1 to a URL ending in `sample_20.zip` (OHDSI ETL-CMS calls
+  it a website typo). `check_cms_sample.py` proves the file belongs to the sample: most 2010 beneficiaries must
+  also be in 2008/2009, and most beneficiaries with 2010 claims must be in the 2010 file.
+
+Result on 2026-12-03: 8 zips, 379,065,352 bytes (SHA-256 pinned); 8/8 tables, 11,494,963 rows loaded in 133 s;
+identity gate PASS (all 112,754 beneficiaries of the 2010 file are also in 2008 and 2009; all 100,138 beneficiaries
+with 2010 claims are in the 2010 file); no claim without a beneficiary row. Findings for the CMS mapping specs:
+inpatient 292 and outpatient 11,565 claims have a `clm_from_dt` outside 2008–2010 or empty, so the claim start
+date needs a fallback rule; the 2010 file has no beneficiary who is not already in 2008 (attrition only).
+
+Evidence: `docs/evidence/staging_src_mimic.md`, `docs/evidence/staging_src_cms.md`, `docs/evidence/cms_sample_checks.md`.
 
 ## 2. WhiteRabbit scan (done 2026-12-03)
 
 ```powershell
 .\.venv\Scripts\python.exe scripts\fetch_tools.py --tool whiterabbit
 .\.venv\Scripts\python.exe scripts\run_whiterabbit.py --schema src_mimic
-.\.venv\Scripts\python.exe scripts\run_whiterabbit.py --schema src_cms
+.\.venv\Scripts\python.exe scripts\run_whiterabbit.py --schema src_cms --rows-per-table 100000
 ```
 
 - Settings: `MIN_CELL_COUNT 5` (values seen fewer than 5 times are not reported), `MAX_DISTINCT_VALUES 1000`,
-  all rows, numeric statistics off.
+  numeric statistics off; all rows for `src_mimic`.
+- `src_cms` value frequencies come from a random sample of 100,000 rows per table (the WhiteRabbit GUI default).
+  In a full scan, WhiteRabbit trims a field's value counts only once, at 100,000 distinct values
+  (`FieldInfo.java`); afterwards every new value is kept in memory, so high-cardinality claims fields (claim ids,
+  NPIs) over millions of rows can exhaust the 2 GB heap. Table row counts stay exact (`SELECT COUNT(*)`).
+  Full-volume mapping coverage is measured in SQL against staging instead.
 - The `.ini` with the database password is created in a temporary folder outside the repository and deleted
   after the scan.
 - `mappings/whiterabbit/<schema>/ScanReport.xlsx` holds data values: local only (git-ignored).

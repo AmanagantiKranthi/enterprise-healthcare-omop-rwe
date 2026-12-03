@@ -7,6 +7,9 @@
 #
 # Every file is checked against its Week 1 download manifest (SHA-256) before it is loaded, and every
 # table's row count is reconciled with the file and with the Week 1 row counts.
+#
+# A file entry is `path` (one file), `glob` (one table per file) or `archive` (a .zip holding exactly one
+# CSV; the CSV is read from the zip, never from an extracted copy).
 
 sources:
   mimic_iv_demo:
@@ -22,26 +25,29 @@ sources:
         table: "{stem}"
         comment: MIMIC-IV Demo 2.2, icu module
 
-  etl_cms_de0:
-    # OHDSI ETL-CMS test fixture (DE-SynPUF layout, 1-2 rows per file): structure only.
+  cms_desynpuf_sample1:
+    # CMS DE-SynPUF Sample 1 (one of 20 beneficiary samples). Each zip holds one CSV, streamed straight
+    # from the zip: zip SHA-256 = download manifest, CRC-32 checked by every read.
+    # Until 2026-12-03 src_cms held the OHDSI ETL-CMS DE_0 fixture (2 beneficiaries, commit 779428b). The
+    # fixture stays in data/landing/etl_cms_de0 as the golden test input (hand-coded expected OMOP output).
     schema: src_cms
-    landing: data/landing/etl_cms_de0
-    manifest: data/landing/_manifests/etl_cms_de0.json
-    rowcounts: data/landing/_manifests/etl_cms_de0.rowcounts.json
+    landing: data/landing/cms_desynpuf_sample1
+    manifest: data/landing/_manifests/cms_desynpuf_sample1.json
+    rowcounts: data/landing/_manifests/cms_desynpuf_sample1.rowcounts.json
     files:
-      - path: DE_0/DE1_0_2008_Beneficiary_Summary_File_Sample_0.csv
+      - archive: DE1_0_2008_Beneficiary_Summary_File_Sample_1.zip
         table: beneficiary_summary_2008
-      - path: DE_0/DE1_0_2009_Beneficiary_Summary_File_Sample_0.csv
+      - archive: DE1_0_2009_Beneficiary_Summary_File_Sample_1.zip
         table: beneficiary_summary_2009
-      - path: DE_0/DE1_0_2010_Beneficiary_Summary_File_Sample_0.csv
+      - archive: DE1_0_2010_Beneficiary_Summary_File_Sample_1.zip
         table: beneficiary_summary_2010
-      - path: DE_0/DE1_0_2008_to_2010_Carrier_Claims_Sample_0A.csv
+      - archive: DE1_0_2008_to_2010_Carrier_Claims_Sample_1A.zip
         table: carrier_claims_a
-      - path: DE_0/DE1_0_2008_to_2010_Carrier_Claims_Sample_0B.csv
+      - archive: DE1_0_2008_to_2010_Carrier_Claims_Sample_1B.zip
         table: carrier_claims_b
-      - path: DE_0/DE1_0_2008_to_2010_Inpatient_Claims_Sample_0.csv
+      - archive: DE1_0_2008_to_2010_Inpatient_Claims_Sample_1.zip
         table: inpatient_claims
-      - path: DE_0/DE1_0_2008_to_2010_Outpatient_Claims_Sample_0.csv
+      - archive: DE1_0_2008_to_2010_Outpatient_Claims_Sample_1.zip
         table: outpatient_claims
-      - path: DE_0/DE1_0_2008_to_2010_Prescription_Drug_Events_Sample_0.csv
+      - archive: DE1_0_2008_to_2010_Prescription_Drug_Events_Sample_1.zip
         table: prescription_drug_events
