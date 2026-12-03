@@ -56,3 +56,26 @@ Before AWS deployment, an ADR compares Glue 5.1 and Glue 6.0 (Python, Spark, PyS
 - Compose `spark` service: credentials from `../.env`, PostgreSQL at `omop-postgres:5432` on the compose
   network, `TZ=UTC`, and it waits for PostgreSQL to be healthy.
 - Smoke test after the change: PASS 5/5 (Python 3.11, Spark 3.5.6, Java 17.0.21.1).
+
+## Update 2026-12-03: images pinned by digest (Week 2 Task 6)
+
+The follow-up above is closed. `scripts/image_pins.py pin` rewrote every pulled image reference as `tag@digest`:
+
+| Reference | Where | Digest source |
+| --- | --- | --- |
+| `postgres:16@sha256:dd2bf3ce2dc83a81674cf7f217fcfd8a5009a4b325dda5b843bfee82a06cff6f` | `docker/compose.yaml` | The image on the project machine, i.e. the server (PostgreSQL 16.16) behind all Week 2 evidence |
+| `eclipse-temurin:17-jre@sha256:d5ba8a33c5ed157816c148ec3010926438430d197cd435324c9ef17fd86df75f` | `docker/spark/Dockerfile` | Docker Hub on 2026-12-03 |
+| `python:3.11-slim-bookworm@sha256:ef56ae98435cc40d8a27020b0b32a9941515acd5840f0fba34858bb34dd362d1` | `docker/spark/Dockerfile` | Docker Hub on 2026-12-03 |
+
+- The two base images are not in the local image list (BuildKit keeps build bases in its cache), so the script
+  resolved them from the registry: they are the current tags on 2026-12-03, not necessarily the bases of the
+  2026-12-02 build. The Spark image was rebuilt from the pins and the smoke test re-run: PASS 5/5 with Python
+  3.11.18, Spark 3.5.6 and Java 17.0.21.1, the same versions the Task 3 reference load recorded
+  (`docs/evidence/spark_smoke_test.md`, which the smoke test now writes).
+- `omop-postgres` was recreated from the pinned reference (data in the `omop_pgdata` volume); the schema inventory
+  afterwards matched the earlier counts.
+- `scripts/image_pins.py check` is the gate: every pulled reference pinned, service images present locally, running
+  containers on exactly the pinned image (`docs/evidence/image_pins.md`).
+
+Updating a pin: set the reference back to its tag, `docker pull` it, run `image_pins.py pin`, rebuild, run the smoke
+test and `image_pins.py check`, and commit the new digest with the evidence.

@@ -11,7 +11,7 @@ name: omop-lakehouse
 services:
 
   omop-postgres:
-    image: postgres:16
+    image: postgres:16@sha256:dd2bf3ce2dc83a81674cf7f217fcfd8a5009a4b325dda5b843bfee82a06cff6f
     container_name: omop-postgres
     # Local bulk-load settings (the Athena vocabulary is about 5 GB of CSV): more memory for index
     # builds and fewer checkpoints during COPY. Development database only.

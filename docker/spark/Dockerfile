@@ -6,10 +6,10 @@
 #   docker compose -f docker/compose.yaml --profile spark build spark
 
 # Stage 1: Eclipse Temurin 17 runtime, copied into the Python image below.
-FROM eclipse-temurin:17-jre AS jre
+FROM eclipse-temurin:17-jre@sha256:d5ba8a33c5ed157816c148ec3010926438430d197cd435324c9ef17fd86df75f AS jre
 
 # Stage 2: Debian 12 Python 3.11 base.
-FROM python:3.11-slim-bookworm
+FROM python:3.11-slim-bookworm@sha256:ef56ae98435cc40d8a27020b0b32a9941515acd5840f0fba34858bb34dd362d1
 
 ENV JAVA_HOME=/opt/java/openjdk \
     PATH=/opt/java/openjdk/bin:$PATH \

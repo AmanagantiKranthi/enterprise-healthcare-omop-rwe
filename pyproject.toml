@@ -21,6 +21,8 @@ select = ["E", "F", "W", "I", "B", "UP", "S"]
 "scripts/{apply_cdm_ddl,check_cms_sample,load_reference_cdm,load_staging,load_vocabulary,mapping_rate,validate_mapping_specs,validate_reference_cdm,validate_vocabulary}.py" = ["S608"]
 # S603: psql, docker and java are started with argument lists (no shell); arguments are validated identifiers or paths.
 "scripts/{_pg,run_whiterabbit}.py" = ["S603"]
+# image_pins.py also runs `docker` from PATH (S607): the Docker CLI is installed by Docker Desktop.
+"scripts/image_pins.py" = ["S603", "S607"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

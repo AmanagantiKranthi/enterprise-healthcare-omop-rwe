@@ -5,7 +5,7 @@ Bronze → Silver → OMOP CDM v5.4 → data quality gate → Gold, with OHDSI t
 (Athena, WhiteRabbit, Rabbit-in-a-Hat, Usagi, Achilles, DataQualityDashboard, ATLAS) and an
 AWS deployment path (S3, Glue, Glue Data Catalog, Redshift, Terraform).
 
-> Status: **Week 2 in progress (2026-12-03)** — OMOP CDM DDL in 9 PostgreSQL schemas; OHDSI Synthea27Nj reference loaded with Spark JDBC and reconciled; Athena vocabulary v20260829 loaded and validated; raw MIMIC-IV Demo and CMS DE-SynPUF Sample 1 staged and profiled with WhiteRabbit; first three mapping specs validated, reviewed (v1.0.0) and drawn in Rabbit-in-a-Hat from the specs; diagnosis mapping rate measured. Nothing below is claimed as done unless the evidence column says so.
+> Status: **Week 2 complete (2026-12-03, report: `docs/reports/week_2_report.md`)** — OMOP CDM DDL in 9 PostgreSQL schemas; OHDSI Synthea27Nj reference loaded with Spark JDBC and reconciled; Athena vocabulary v20260829 loaded and validated; raw MIMIC-IV Demo and CMS DE-SynPUF Sample 1 staged and profiled with WhiteRabbit; first three mapping specs validated, reviewed (v1.0.0) and drawn in Rabbit-in-a-Hat from the specs; diagnosis mapping rate measured. Nothing below is claimed as done unless the evidence column says so.
 
 ## Evidence table
 
@@ -16,7 +16,8 @@ AWS deployment path (S3, Glue, Glue Data Catalog, Redshift, Terraform).
 | Open-dataset download with SHA-256 verification | Yes | Yes: 6 sources, 0 checksum mismatches (CMS publishes no checksums: Sample 1 pinned on first download, then re-verified) | Yes | — | `scripts/fetch_sources.py`, `config/sources/source_registry.yaml` |
 | Source validation and row counts | Yes | Yes: 8 of 8 reference counts match | Yes | — | `docs/evidence/source_row_counts.md` |
 | MIMIC raw demo vs OHDSI OMOP demo patient overlap | Yes | Yes: 100 / 100 / 100 identical | Yes | — | `docs/evidence/mimic_patient_overlap.md` |
-| Spark runtime in Docker (Python 3.11, Spark 3.5.6, Java 17; Glue 5.1 versions) | Yes | Yes: smoke test 5/5 | Yes | — | `docker/spark/Dockerfile`, `scripts/spark_smoke_test.py`, ADR-003 |
+| Spark runtime in Docker (Python 3.11, Spark 3.5.6, Java 17; Glue 5.1 versions) | Yes | Yes: smoke test 5/5 | Yes | — | `docker/spark/Dockerfile`, `docs/evidence/spark_smoke_test.md`, ADR-003 |
+| Container images pinned by digest (PostgreSQL, Spark base images) | Yes | Yes: pin gate PASS; running database container on the pinned image | Yes | — | `scripts/image_pins.py`, `docs/evidence/image_pins.md`, ADR-003 |
 | OMOP CDM DDL in 9 PostgreSQL schemas (official OHDSI 5.4/5.3 DDL + patch P-001) | Yes | Yes: 7 of 7 CDM schemas have the expected tables | Yes | — | `docs/evidence/schema_inventory.md`, `docs/runbooks/cdm_ddl_execution_order.md` |
 | Athena vocabulary bundle provenance (v20260829) | Yes | Yes: zip SHA-256 recorded; 12 of 12 files match the zip | Yes | — | `docs/evidence/vocab_bundle_verification.md` |
 | Reference CDM load with Spark JDBC (Synthea27Nj → `ref_synthea27nj`) | Yes | Yes: 39 tables, 294,203 rows, source = database | Yes | — | `docs/evidence/ref_synthea27nj_load.md` |
