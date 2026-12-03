@@ -26,7 +26,8 @@ def built(silver, specs):
         specs["condition_occurrence"], build.matching_rule(SOURCE, "condition_occurrence"))
     return {"person": transforms.person(silver["patients"], silver["admissions"], specs["person"]),
             "visit_occurrence": visits, "condition_occurrence": conditions, "metrics": metrics,
-            "observation_period": transforms.observation_period(visits, conditions, specs["observation_period"])}
+            "observation_period": transforms.observation_period(
+                {"visit_occurrence": visits, "condition_occurrence": conditions}, specs["observation_period"])}
 
 
 def rows(df, key):

@@ -2,27 +2,34 @@
 # Validated by scripts/validate_mapping_specs.py against the DDL, the staging schema and the vocabulary.
 spec: observation_period
 source: mimic_iv_demo
-status: tested                      # draft -> reviewed -> implemented -> tested; gate: quality/reconcile.py
-version: 1.0.0
-review:                             # first reviewed baseline; any rule change from here bumps the version
-  reviewed_by: project owner
+status: reviewed                    # draft -> reviewed -> implemented -> tested; gate: quality/reconcile.py
+version: 1.1.0
+review:                             # any rule change bumps the version
+  reviewed_by: mentor, under the project owner's delegation of 2026-12-03 ("all approvals granted", Week 4 plan)
   reviewed_on: "2026-12-03"
-  approved_decisions: [O-1, O-2, O-3]
+  approved_decisions: [O-1, O-2, O-3, O-4]
   basis: >-
-    Draft 0.1.0 approved as written. Specs gate (structure, every DDL column has a rule, lineage,
-    the period type concept 32828
-    standard and valid in v5.0 29-AUG-26) recorded in docs/evidence/mapping_specs_mimic_iv_demo.md.
+    1.0.0 (tested, Week 3) was reviewed by the project owner. 1.1.0 adds the Week 4 event tables to derived.events,
+    as 1.0.0 announced (decision O-4); the other rules are unchanged.
+changes:
+  - {version: 1.1.0, date: "2026-12-03", change: "events from every CDM event table of the Week 4 build (O-4)"}
 target: {cdm_version: "5.4", schema: cdm_mimic, table: observation_period}
 grain: >-
-  one row per person with at least one event in the CDM tables written by this ETL (in the demo: every
+  one row per person with at least one event in the CDM event tables written by this ETL (in the demo: every
   patients.subject_id has admissions)
 source_tables:
   admissions: [subject_id, admittime, edregtime, dischtime]
+  labevents: [subject_id, charttime]
+  prescriptions: [subject_id, starttime, stoptime]
+  procedures_icd: [subject_id, chartdate]
+  hcpcsevents: [subject_id, chartdate]
 references:
   - "OHDSI/MIMIC etl/etl/cdm_observation_period.sql @ d209ed37bcc533a69923dfd413fb15d53a6dad58"
 profiling: >-
   Silver 2026-12-03: admissions 275 rows for 100 subjects (every patient has at least one admission), 0 rows with
   dischtime before admittime; 1 admission with edregtime after admittime (visit start uses the earlier time).
+  Week 4: 20,085 labevents rows lie outside every admission of their person (outpatient results), so 1.1.0 can
+  start periods earlier or end them later than 1.0.0.
 
 fields:
   observation_period_id:
@@ -30,10 +37,12 @@ fields:
     rule: person_id (decision O-2)
   person_id: {rule: "CAST(admissions.subject_id AS integer) (= person.person_id)", from: [admissions.subject_id]}
   observation_period_start_date:
-    from: [admissions.admittime, admissions.edregtime]
+    from: [admissions.admittime, admissions.edregtime, labevents.charttime, prescriptions.starttime,
+           procedures_icd.chartdate, hcpcsevents.chartdate]
     rule: MIN(event_start_date) over the person's events (see derived)
   observation_period_end_date:
-    from: [admissions.dischtime]
+    from: [admissions.dischtime, labevents.charttime, prescriptions.starttime, prescriptions.stoptime,
+           procedures_icd.chartdate, hcpcsevents.chartdate]
     rule: MAX(event_end_date) over the person's events (see derived)
   period_type_concept_id:
     rule: constant (decision O-3)
@@ -42,9 +51,10 @@ fields:
 derived:
   events: >-
     The union of the person's rows in the CDM event tables written by this ETL, with each table's start and end
-    date: VISIT_OCCURRENCE (visit_start_date, visit_end_date) and CONDITION_OCCURRENCE (condition_start_date,
-    condition_end_date). A CDM event table added later (OBSERVATION, PROCEDURE_OCCURRENCE, MEASUREMENT,
-    DRUG_EXPOSURE, DEATH) joins the union in the same release as that table, with a version bump of this spec.
+    date: VISIT_OCCURRENCE (visit_start_date, visit_end_date), CONDITION_OCCURRENCE (condition_start_date,
+    condition_end_date), PROCEDURE_OCCURRENCE (procedure_date, procedure_end_date), MEASUREMENT (measurement_date),
+    OBSERVATION (observation_date) and DRUG_EXPOSURE (drug_exposure_start_date, drug_exposure_end_date). DEATH and
+    the era tables are not events of observation (decision O-4).
   event_start_date: start date of an event
   event_end_date: end date of an event, or its start date when the end date is NULL
 
@@ -70,8 +80,19 @@ decisions:
     why: the periods are built from hospital episodes (admissions) recorded in the EHR
     alternative_not_chosen: 32817 EHR (used for visit_type_concept_id)
 
+  - id: O-4
+    topic: events of the period from Week 4 on
+    choice: >-
+      every CDM event table of this ETL (visits, conditions, procedures, measurements, observations, drug
+      exposures); not DEATH (a death date from state records lies after the last hospital contact) and not the era
+      tables (derived from events already in the union)
+    why: >-
+      OMOP requires every event to lie inside an observation period; outpatient lab results outside any admission
+      are real observations of the person
+    alternative_not_chosen: visits only (would leave 20,085 lab rows outside every period)
+
 quality_checks:
   - observation_period_id unique; one row per person with events (100 in the demo)
   - observation_period_start_date <= observation_period_end_date
-  - every VISIT_OCCURRENCE and CONDITION_OCCURRENCE row lies within its person's period (0 outside)
+  - every row of every event table lies within its person's period (0 outside)
   - persons without any event (no period) counted and reported, not invented

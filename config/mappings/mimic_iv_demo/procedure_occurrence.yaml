@@ -1,0 +1,136 @@
+# Source-to-target mapping (STM): MIMIC-IV Demo 2.2 -> OMOP CDM 5.4 PROCEDURE_OCCURRENCE
+# Validated by scripts/validate_mapping_specs.py against the DDL, the staging schema and the vocabulary.
+spec: procedure_occurrence
+source: mimic_iv_demo
+status: reviewed                    # draft -> reviewed -> implemented -> tested; gate: quality/reconcile.py
+version: 1.0.0
+review:
+  reviewed_by: mentor, under the project owner's delegation of 2026-12-03 ("all approvals granted", Week 4 plan)
+  reviewed_on: "2026-12-03"
+  approved_decisions: [EV-1, EV-2, EV-3, PR-1, PR-2, PR-3]
+  basis: >-
+    Rules follow the OHDSI/MIMIC reference (etl/etl/lk_procedure.sql, cdm_procedure_occurrence.sql @ d209ed37)
+    except where a decision says otherwise. Mapping rate measured before this spec
+    (docs/evidence/mapping_rate_mimic_iv_demo.md: ICD procedures 0.14% concept 0; HCPCS CPT4 not licensed, D3).
+target: {cdm_version: "5.4", schema: cdm_mimic, table: procedure_occurrence}
+domain: Procedure
+grain: >-
+  one row per source row and standard target concept whose domain is Procedure, from procedures_icd, hcpcsevents
+  and diagnoses_icd (routed, decision EV-2); rows of procedures_icd and hcpcsevents without a standard target stay
+  here with procedure_concept_id = 0
+source_tables:
+  procedures_icd: [subject_id, hadm_id, seq_num, chartdate, icd_code, icd_version]
+  hcpcsevents: [subject_id, hadm_id, chartdate, hcpcs_cd, seq_num]
+  diagnoses_icd: [subject_id, hadm_id, seq_num, icd_code, icd_version]
+  admissions: [hadm_id, admittime, edregtime, dischtime]
+references:
+  - "OHDSI/MIMIC etl/etl/lk_procedure.sql, cdm_procedure_occurrence.sql @ d209ed37bcc533a69923dfd413fb15d53a6dad58"
+profiling: >-
+  Silver 2026-12-03: procedures_icd 722 rows (ICD9Proc 401, ICD10PCS 321), hcpcsevents 61 rows (HCPCS 31, CPT4
+  30), every chartdate present. Vocabulary (mapping_rate, 2026-12-03): procedures_icd 720 rows x targets in
+  Procedure, 1 without a target, 1 Drug, 1 Measurement; hcpcsevents 2 Procedure, 29 Observation, 30 CPT4 rows
+  without a source concept; diagnoses_icd 36 rows x targets in Procedure.
+
+fields:
+  procedure_occurrence_id:
+    from: [procedures_icd.hadm_id, procedures_icd.seq_num, hcpcsevents.hadm_id, hcpcsevents.seq_num]
+    rule: ROW_NUMBER() OVER (ORDER BY source rank, key 1, key 2, key 3, procedure_concept_id) (decision EV-1)
+  person_id:
+    rule: "CAST(subject_id AS integer) of the source row"
+    from: [procedures_icd.subject_id, hcpcsevents.subject_id, diagnoses_icd.subject_id]
+  procedure_concept_id:
+    from: [procedures_icd.icd_code, procedures_icd.icd_version, hcpcsevents.hcpcs_cd, diagnoses_icd.icd_code]
+    rule: standard_target (see derived); no target -> 0
+  procedure_date:
+    rule: "CAST(event_start AS date) (see derived)"
+    from: [procedures_icd.chartdate, hcpcsevents.chartdate, admissions.admittime, admissions.edregtime]
+  procedure_datetime:
+    rule: "event_start (see derived): chartdate at midnight, or the visit start for routed diagnoses"
+    from: [procedures_icd.chartdate, hcpcsevents.chartdate, admissions.admittime, admissions.edregtime]
+  procedure_end_date:
+    rule: "NULL for procedures_icd and hcpcsevents (no end recorded); CAST(admissions.dischtime AS date) for routed diagnoses"
+    from: [admissions.dischtime]
+  procedure_end_datetime:
+    rule: "NULL for procedures_icd and hcpcsevents; admissions.dischtime for routed diagnoses"
+    from: [admissions.dischtime]
+  procedure_type_concept_id:
+    rule: lookup type_by_source on the source table (concepts.type_by_source)
+  modifier_concept_id: {rule: "NULL"}
+  quantity: {rule: "NULL"}
+  provider_id: {rule: "NULL"}
+  visit_occurrence_id:
+    rule: "CAST(hadm_id AS integer) of the source row (= visit_occurrence_id)"
+    from: [procedures_icd.hadm_id, hcpcsevents.hadm_id, diagnoses_icd.hadm_id]
+  visit_detail_id: {rule: "NULL"}
+  procedure_source_value:
+    rule: "procedures_icd.icd_code, hcpcsevents.hcpcs_cd or diagnoses_icd.icd_code (the code as recorded)"
+    from: [procedures_icd.icd_code, hcpcsevents.hcpcs_cd, diagnoses_icd.icd_code]
+  procedure_source_concept_id:
+    rule: source_concept (see derived); not found -> 0
+    from: [procedures_icd.icd_code, procedures_icd.icd_version, hcpcsevents.hcpcs_cd, diagnoses_icd.icd_code]
+  modifier_source_value: {rule: "NULL"}
+
+derived:
+  source_vocabulary: >-
+    procedures_icd: icd_version 9 -> ICD9Proc, 10 -> ICD10PCS. hcpcsevents: by the code's pattern,
+    ^[A-V][0-9]{4}$ -> HCPCS, ^[0-9]{4}[0-9AFTU]$ -> CPT4 (not in the vocabulary, decision D3). diagnoses_icd:
+    as in condition_occurrence. The rules are kept machine-readable in config/mappings/coverage.yaml (entries
+    procedures, hcpcs, diagnoses).
+  source_concept: >-
+    vocab.concept of the source vocabulary whose concept_code equals the code (ICD: dots removed from concept_code;
+    HCPCS: exact).
+  standard_target: >-
+    valid 'Maps to' from source_concept to a valid standard concept (same rule as condition_occurrence).
+  event_start: >-
+    procedures_icd and hcpcsevents: chartdate (a date; the datetime is midnight; hcpcsevents without chartdate
+    would take the visit start, Silver rule HC-W1: 0 rows). Routed diagnoses: the visit start
+    LEAST(edregtime, admittime), like the condition rows of the same code (decision C-2).
+  ids: >-
+    Source rank and keys, shared by every event table (decision EV-1): diagnoses_icd 1 (hadm_id, seq_num,
+    icd_version ':' icd_code), procedures_icd 2 (hadm_id, seq_num, icd_version ':' icd_code), hcpcsevents 3
+    (hadm_id, seq_num, hcpcs_cd), labevents 4 (labevent_id, 0, ''), prescriptions 5 (pharmacy_id, 0,
+    drug_type ':' drug), admissions 6 (hadm_id, 1 insurance / 2 marital_status / 3 language, ''), drgcodes 7
+    (hadm_id, 0, drg_type). Text keys sort by byte order (PostgreSQL COLLATE "C").
+
+concepts:
+  type_by_source:
+    procedures_icd: {concept_id: 32821, domain: Type Concept, name_hint: EHR billing record}
+    hcpcsevents: {concept_id: 32821, domain: Type Concept, name_hint: EHR billing record}
+    diagnoses_icd: {concept_id: 32821, domain: Type Concept, name_hint: EHR billing record}
+
+decisions:
+  - id: EV-1
+    topic: IDs of event tables fed by several sources
+    choice: ROW_NUMBER over (source rank, key 1, key 2, key 3, concept_id), one fixed order for every event table
+    why: >-
+      Repeatable IDs for unchanged inputs (as C-1), independent of Spark partitioning; the source rank keeps the rows
+      of one source together. Text keys sort by byte order so that Spark and PostgreSQL agree.
+  - id: EV-2
+    topic: routing by domain
+    choice: >-
+      the domain of the standard target decides the table (Week 4 decision D6); a source row without a target stays
+      in the table of its source (procedures_icd, hcpcsevents -> here) with concept_id 0
+    why: OMOP CDM convention, and the OHDSI/MIMIC reference routes on target_domain_id the same way
+    alternative_not_chosen: keep every row in the table of its source (puts concepts in a table of the wrong domain)
+  - id: EV-3
+    topic: targets in domains without a table in this ETL
+    choice: Device and Episode targets are counted and not written (Week 4 decision D7); any other unexpected domain fails the build
+    why: DEVICE_EXPOSURE and EPISODE are not built yet; writing those concepts here would break domain conformance
+  - id: PR-1
+    topic: procedure dates
+    choice: chartdate as the date, midnight as the datetime, no end date
+    why: MIMIC records the procedure day only; the OHDSI reference does the same
+  - id: PR-2
+    topic: CPT4 codes in hcpcsevents
+    choice: procedure_concept_id = 0 and procedure_source_concept_id = 0, the code kept in procedure_source_value
+    why: CPT4 needs a UMLS licence and is not in the vocabulary bundle (Week 4 decision D3)
+  - id: PR-3
+    topic: procedure_type_concept_id
+    choice: 32821 EHR billing record for every source of this table
+    why: procedures_icd and hcpcsevents are billing codes of the stay (the OHDSI reference uses 32821 too)
+
+quality_checks:
+  - procedure_occurrence_id unique; every person_id in person and every visit_occurrence_id in visit_occurrence
+  - every row lies within its person's observation period
+  - source rows + extra rows from one-to-many 'Maps to' = rows written to every table + rows not written (EV-3)
+  - procedure_concept_id = 0 share against the DataQualityDashboard v2.9.1 threshold (5%)

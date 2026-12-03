@@ -1,0 +1,159 @@
+# Source-to-target mapping (STM): MIMIC-IV Demo 2.2 -> OMOP CDM 5.4 OBSERVATION
+# Validated by scripts/validate_mapping_specs.py against the DDL, the staging schema and the vocabulary.
+spec: observation
+source: mimic_iv_demo
+status: reviewed                    # draft -> reviewed -> implemented -> tested; gate: quality/reconcile.py
+version: 1.0.0
+review:
+  reviewed_by: mentor, under the project owner's delegation of 2026-12-03 ("all approvals granted", Week 4 plan)
+  reviewed_on: "2026-12-03"
+  approved_decisions: [EV-1, EV-2, EV-3, OB-1, OB-2, OB-3, OB-4, OB-5]
+  basis: >-
+    Rules follow the OHDSI/MIMIC reference (etl/etl/lk_observation.sql, cdm_observation.sql @ d209ed37) except where
+    a decision says otherwise. Values are mapped by the reviewed custom mappings
+    (docs/evidence/custom_mappings_mimic_iv_demo.md).
+target: {cdm_version: "5.4", schema: cdm_mimic, table: observation}
+domain: Observation
+grain: >-
+  one row per admission and recorded value of insurance, marital_status and language; one row per drgcodes row;
+  plus one row per source row and standard target whose domain is Observation, routed from diagnoses_icd,
+  procedures_icd, hcpcsevents and labevents (decision EV-2)
+source_tables:
+  admissions: [subject_id, hadm_id, admittime, edregtime, dischtime, insurance, marital_status, language]
+  drgcodes: [subject_id, hadm_id, drg_type, drg_code, description]
+  diagnoses_icd: [subject_id, hadm_id, seq_num, icd_code, icd_version]
+  procedures_icd: [subject_id, hadm_id, seq_num, chartdate, icd_code, icd_version]
+  hcpcsevents: [subject_id, hadm_id, chartdate, hcpcs_cd, seq_num]
+  labevents: [labevent_id, subject_id, hadm_id, itemid, charttime, value, valuenum, valueuom]
+references:
+  - "OHDSI/MIMIC etl/etl/lk_observation.sql, cdm_observation.sql @ d209ed37bcc533a69923dfd413fb15d53a6dad58"
+profiling: >-
+  Landing 2026-12-03 (counts only): admissions 275 rows; insurance recorded 275 (custom map 126, not in the map
+  149), marital_status 263 (12 empty), language 275 (custom map 255, not in the map 20); drgcodes 454 rows (APR 221,
+  HCFA 233), description in the custom map 221, description longer than 60 characters 56. Routed (mapping_rate):
+  diagnoses_icd 744 rows x targets in Observation, hcpcsevents 29.
+
+fields:
+  observation_id:
+    from: [admissions.hadm_id, drgcodes.hadm_id, diagnoses_icd.hadm_id, hcpcsevents.hadm_id]
+    rule: ROW_NUMBER() OVER (ORDER BY source rank, key 1, key 2, key 3, observation_concept_id) (decision EV-1)
+  person_id:
+    rule: "CAST(subject_id AS integer) of the source row"
+    from: [admissions.subject_id, drgcodes.subject_id, diagnoses_icd.subject_id, hcpcsevents.subject_id,
+           procedures_icd.subject_id, labevents.subject_id]
+  observation_concept_id:
+    rule: >-
+      admissions fields and drgcodes: the fixed concept of concepts.observation_by_field (decision OB-1); routed
+      rows: their standard target
+    from: [diagnoses_icd.icd_code, hcpcsevents.hcpcs_cd, procedures_icd.icd_code, labevents.itemid]
+  observation_date: {rule: "CAST(event_start AS date) (see derived)", from: [admissions.admittime, admissions.edregtime, hcpcsevents.chartdate, procedures_icd.chartdate, labevents.charttime]}
+  observation_datetime: {rule: "event_start (see derived)", from: [admissions.admittime, admissions.edregtime, hcpcsevents.chartdate, procedures_icd.chartdate, labevents.charttime]}
+  observation_type_concept_id:
+    rule: lookup type_by_source on the source table (concepts.type_by_source)
+  value_as_number: {rule: "labevents.valuenum for a routed lab row; NULL otherwise", from: [labevents.valuenum]}
+  value_as_string:
+    rule: "LEFT(recorded value, 60): insurance, marital_status, language or drgcodes.description (decision OB-3); NULL for routed rows"
+    from: [admissions.insurance, admissions.marital_status, admissions.language, drgcodes.description]
+  value_as_concept_id:
+    rule: >-
+      admissions fields and drgcodes: target of the field's custom map (custom_maps) for the recorded value; no
+      target -> 0 (decision OB-2). Routed rows: NULL (decision OB-5)
+    from: [admissions.insurance, admissions.marital_status, admissions.language, drgcodes.description]
+  qualifier_concept_id: {rule: "NULL"}
+  unit_concept_id: {rule: "routed lab row: as in measurement; NULL otherwise", from: [labevents.valueuom]}
+  provider_id: {rule: "NULL"}
+  visit_occurrence_id:
+    rule: "CAST(hadm_id AS integer) of the source row; a routed lab row as in measurement (decision M-2)"
+    from: [admissions.hadm_id, drgcodes.hadm_id, diagnoses_icd.hadm_id, hcpcsevents.hadm_id, procedures_icd.hadm_id,
+           labevents.hadm_id]
+  visit_detail_id: {rule: "NULL"}
+  observation_source_value:
+    rule: >-
+      admissions: the field label 'Insurance', 'Marital status' or 'Language' (as the OHDSI reference); drgcodes:
+      drg_type ':' drg_code (decision OB-4); routed rows: the code as recorded
+    from: [drgcodes.drg_type, drgcodes.drg_code, diagnoses_icd.icd_code, hcpcsevents.hcpcs_cd, procedures_icd.icd_code,
+           labevents.itemid]
+  observation_source_concept_id:
+    rule: "admissions and drgcodes: 0 (local values, decision M-5 of measurement); routed rows: source_concept, not found -> 0"
+    from: [diagnoses_icd.icd_code, hcpcsevents.hcpcs_cd, procedures_icd.icd_code]
+  unit_source_value: {rule: "routed lab row: NULLIF(TRIM(valueuom), ''); NULL otherwise", from: [labevents.valueuom]}
+  qualifier_source_value: {rule: "NULL"}
+  value_source_value:
+    rule: "LEFT(recorded value, 50) for admissions and drgcodes; labevents.value for a routed lab row; NULL otherwise"
+    from: [admissions.insurance, admissions.marital_status, admissions.language, drgcodes.description, labevents.value]
+  observation_event_id: {rule: "NULL"}
+  obs_event_field_concept_id: {rule: "NULL"}
+
+derived:
+  event_start: >-
+    admissions fields and drgcodes: the visit start LEAST(edregtime, admittime) of the admission (decision OB-1);
+    routed rows: as in their own spec (diagnoses: visit start; procedures_icd, hcpcsevents: chartdate at midnight;
+    labevents: charttime).
+  recorded_value: NULLIF(TRIM(value), ''); a NULL value gives no row
+  ids: as in procedure_occurrence derived.ids (decision EV-1)
+
+custom_maps:                        # source_vocabulary_id in config/mappings/mimic_iv_demo/source_to_concept_map.csv
+  insurance: mimiciv_obs_insurance
+  marital_status: mimiciv_obs_marital
+  language: mimiciv_obs_language
+  drg: mimiciv_obs_drgcodes
+
+concepts:
+  observation_by_field:
+    insurance: {concept_id: 46235654, domain: Observation, name_hint: Primary insurance}
+    marital_status: {concept_id: 40766231, domain: Observation, name_hint: "Marital status [NHANES]"}
+    language: {concept_id: 40758030, domain: Observation, name_hint: Preferred language}
+    drg: {concept_id: 4296248, domain: Observation, name_hint: Cost containment}
+  type_by_source:
+    admissions: {concept_id: 32817, domain: Type Concept, name_hint: EHR}
+    drgcodes: {concept_id: 32821, domain: Type Concept, name_hint: EHR billing record}
+    diagnoses_icd: {concept_id: 32821, domain: Type Concept, name_hint: EHR billing record}
+    procedures_icd: {concept_id: 32821, domain: Type Concept, name_hint: EHR billing record}
+    hcpcsevents: {concept_id: 32821, domain: Type Concept, name_hint: EHR billing record}
+    labevents: {concept_id: 32856, domain: Type Concept, name_hint: Lab}
+
+decisions:
+  - id: EV-1
+    topic: IDs of event tables fed by several sources
+    choice: as in procedure_occurrence
+    why: repeatable IDs for unchanged inputs
+  - id: EV-2
+    topic: routing by domain
+    choice: the standard target's domain decides the table (Week 4 decision D6)
+    why: OMOP CDM convention
+  - id: EV-3
+    topic: targets in domains without a table
+    choice: counted, not written (Week 4 decision D7)
+    why: see procedure_occurrence EV-3
+  - id: OB-1
+    topic: admission-level facts
+    choice: >-
+      insurance, marital status, language and DRG as OBSERVATION rows with the OHDSI reference concepts, dated at the
+      visit start (the reference uses admittime for the first three and COALESCE(edregtime, admittime) for DRG)
+    why: one date rule for every admission-level fact keeps each row inside its visit
+  - id: OB-2
+    topic: values without a mapped concept
+    choice: value_as_concept_id = 0 with the value kept in value_as_string (e.g. insurance 'Other', language '?')
+    why: >-
+      OMOP convention (0 = no matching concept) where a value was recorded; the reference leaves NULL. The custom map
+      does not cover the MIMIC-IV 2.2 values 'Other' and '?'
+  - id: OB-3
+    topic: long DRG descriptions
+    choice: value_as_string = first 60 characters, value_source_value = first 50 characters (DDL lengths)
+    why: 56 descriptions are longer than 60 characters; the full text stays in Silver and staging
+  - id: OB-4
+    topic: observation_source_value of a DRG row
+    choice: drg_type ':' drg_code
+    why: APR and HCFA DRG codes overlap; the type makes the code unambiguous
+  - id: OB-5
+    topic: routed billing codes with 'Maps to value'
+    choice: >-
+      only 'Maps to' is applied (value_as_concept_id NULL); 'Maps to value' targets (e.g. the finding of a
+      "history of" code) are a known limitation for a later release
+    why: the vocabulary snapshot holds 'Maps to' only; adding 'Maps to value' changes every routed table
+
+quality_checks:
+  - observation_id unique; every person_id in person and every visit_occurrence_id in visit_occurrence
+  - every row lies within its person's observation period
+  - rows from admissions = recorded insurance + marital_status + language values; rows from drgcodes = drgcodes rows
+  - value_as_concept_id = 0 counted per field (evidence)

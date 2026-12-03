@@ -1,0 +1,51 @@
+# Source-to-target mapping (STM): OMOP CDM 5.4 CONDITION_OCCURRENCE -> CONDITION_ERA (derived table)
+# Validated by scripts/validate_mapping_specs.py; the CDM table it reads is not a staging table, so it is named in
+# `derived_from` and source_tables lists the staging fields behind it.
+spec: condition_era
+source: mimic_iv_demo
+status: reviewed                    # draft -> reviewed -> implemented -> tested; gate: quality/reconcile.py
+version: 1.0.0
+review:
+  reviewed_by: mentor, under the project owner's delegation of 2026-12-03 ("all approvals granted", Week 4 plan)
+  reviewed_on: "2026-12-03"
+  approved_decisions: [CE-1, CE-2]
+  basis: OHDSI standard era logic (CDM v5 era scripts), 30-day persistence window.
+target: {cdm_version: "5.4", schema: cdm_mimic, table: condition_era}
+derived_from: [condition_occurrence]
+grain: >-
+  one row per person, condition concept and span of condition occurrences in which no gap between the end of one
+  occurrence and the start of the next exceeds 30 days
+source_tables:
+  diagnoses_icd: [subject_id, icd_code, icd_version]
+  admissions: [admittime, edregtime, dischtime]
+references:
+  - "OHDSI CommonDataModel era logic: condition eras with a 30-day persistence window (CDM 5.4 documentation, CONDITION_ERA)"
+
+fields:
+  condition_era_id: {rule: "ROW_NUMBER() OVER (ORDER BY person_id, condition_concept_id, condition_era_start_date) (CE-2)"}
+  person_id: {rule: condition_occurrence.person_id, from: [diagnoses_icd.subject_id]}
+  condition_concept_id: {rule: "condition_occurrence.condition_concept_id (rows with 0 are left out)", from: [diagnoses_icd.icd_code, diagnoses_icd.icd_version]}
+  condition_era_start_date: {rule: MIN(condition_start_date) of the era, from: [admissions.admittime, admissions.edregtime]}
+  condition_era_end_date: {rule: "MAX(COALESCE(condition_end_date, condition_start_date)) of the era", from: [admissions.dischtime]}
+  condition_occurrence_count: {rule: COUNT(*) of the occurrences in the era}
+
+derived:
+  era: >-
+    Per person and concept, occurrences sorted by (start, end); an occurrence starts a new era when its start is
+    later than 30 days after the latest end seen so far (gaps and islands with a running maximum, equivalent to the
+    OHDSI script that pads end dates by 30 days)
+
+decisions:
+  - id: CE-1
+    topic: persistence window
+    choice: 30 days
+    why: OHDSI standard; ATLAS and the OHDSI analytics packages expect it
+  - id: CE-2
+    topic: condition_era_id
+    choice: ROW_NUMBER over (person_id, condition_concept_id, era start)
+    why: repeatable IDs; eras of one person and concept never share a start date
+
+quality_checks:
+  - condition_era_id unique; every person_id in person
+  - condition_era_start_date <= condition_era_end_date
+  - SUM(condition_occurrence_count) = condition_occurrence rows with condition_concept_id <> 0

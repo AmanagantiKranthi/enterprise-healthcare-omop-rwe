@@ -1,0 +1,63 @@
+# Source-to-target mapping (STM): MIMIC-IV Demo 2.2 -> OMOP CDM 5.4 DEATH
+# Validated by scripts/validate_mapping_specs.py against the DDL, the staging schema and the vocabulary.
+spec: death
+source: mimic_iv_demo
+status: reviewed                    # draft -> reviewed -> implemented -> tested; gate: quality/reconcile.py
+version: 1.0.0
+review:
+  reviewed_by: mentor, under the project owner's delegation of 2026-12-03 ("all approvals granted", Week 4 plan)
+  reviewed_on: "2026-12-03"
+  approved_decisions: [DT-1, DT-2, DT-3]
+  basis: >-
+    The OHDSI/MIMIC reference (etl/etl/cdm_death.sql @ d209ed37) uses admissions.deathtime only; this spec adds the
+    deaths that MIMIC-IV records in patients.dod (decision DT-1).
+target: {cdm_version: "5.4", schema: cdm_mimic, table: death}
+grain: one row per patient with a date of death (patients.dod)
+source_tables:
+  patients: [subject_id, dod]
+  admissions: [subject_id, deathtime]
+references:
+  - "OHDSI/MIMIC etl/etl/cdm_death.sql @ d209ed37bcc533a69923dfd413fb15d53a6dad58"
+  - "MIMIC-IV 2.2 documentation, hosp/patients: dod combines hospital records and state death records"
+profiling: >-
+  Landing 2026-12-03 (counts only): patients 100, dod recorded 31; admissions with deathtime 15 (15 persons, each
+  with one), every one of them with a dod on the same date.
+
+fields:
+  person_id: {rule: "CAST(patients.subject_id AS integer)", from: [patients.subject_id]}
+  death_date: {rule: "patients.dod", from: [patients.dod]}
+  death_datetime:
+    rule: "admissions.deathtime of the person when its date = dod, else NULL (decision DT-2)"
+    from: [admissions.deathtime, admissions.subject_id]
+  death_type_concept_id:
+    rule: "concepts.in_hospital when the person has an admission with deathtime, else concepts.state_record (DT-3)"
+    from: [admissions.deathtime]
+  cause_concept_id: {rule: "NULL"}
+  cause_source_value: {rule: "NULL"}
+  cause_source_concept_id: {rule: "NULL"}
+
+concepts:
+  in_hospital: {concept_id: 32817, domain: Type Concept, name_hint: EHR}
+  state_record: {concept_id: 32815, domain: Type Concept, name_hint: Death Certificate}
+
+decisions:
+  - id: DT-1
+    topic: which deaths
+    choice: every patient with patients.dod (31 in the demo), not only in-hospital deaths (15)
+    why: >-
+      MIMIC-IV documents dod as the date of death from hospital and state records; using deathtime only (the OHDSI
+      reference) misses deaths after discharge, which matters for follow-up and survival analyses
+  - id: DT-2
+    topic: death_datetime
+    choice: the in-hospital deathtime when it falls on dod; else NULL
+    why: state records give a date only; a time is recorded only for in-hospital deaths
+  - id: DT-3
+    topic: death_type_concept_id
+    choice: 32817 EHR for in-hospital deaths; 32815 Death Certificate for deaths known from state records only
+    why: >-
+      the type tells analysts how complete the source is; state death records are based on death certificates
+    alternative_not_chosen: 32879 Registry for the state records
+
+quality_checks:
+  - person_id unique and in person
+  - rows = patients with dod (31 in the demo)

@@ -47,7 +47,9 @@ def test_build_publishes_every_table_with_lineage(spark, repo):
     schema, result, ctx = run(spark, repo)
     assert (schema, result["status"]) == ("cdm_mimic", "PASS"), result.get("note")
     assert {k: v["rows"] for k, v in result["written"].items()} == {
-        "cdm_source": 1, "person": 3, "observation_period": 2, "visit_occurrence": 3, "condition_occurrence": 6}
+        "cdm_source": 1, "person": 3, "observation_period": 2, "visit_occurrence": 3, "condition_occurrence": 6,
+        "procedure_occurrence": 4, "drug_exposure": 10, "measurement": 4, "observation": 15, "death": 2,
+        "condition_era": 4, "drug_era": 5}
     assert all(g["ok"] for g in result["gates"])
     out = repo / "data" / "omop" / "cdm_mimic"
     assert sorted(p.name for p in out.iterdir()) == sorted(build.TABLES)
@@ -86,7 +88,9 @@ def test_evidence_counts_only(spark, repo):
     text = build.write_evidence(schema, ctx, result).read_text(encoding="utf-8")
     assert "**PASS**" in text and "| condition_occurrence | 6 | - |" in text
     assert "| Identity: 6 + 2 − 2 = 6 | = source |" in text
-    assert "A000" not in text and "WHITE" not in text
+    assert "| prescriptions | 7 | 0 | 1 | 9 | 0 | 0 | 0 |" in text and "Not written: Device 1, Episode 0." in text
+    assert "| measurement | 4 | 1 (25.00%) | 5% | 4 (100.00%) | 10% |" in text
+    assert "A000" not in text and "WHITE" not in text and "Heparin" not in text and "Medicare" not in text
 
 
 @pytest.mark.skipif(os.environ.get("OMOP_TEST_PG") != "1", reason="needs a throwaway PostgreSQL (OMOP_TEST_PG=1)")

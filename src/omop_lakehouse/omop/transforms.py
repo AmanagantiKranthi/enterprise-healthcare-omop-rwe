@@ -1,11 +1,13 @@
 """MIMIC-IV Demo → OMOP CDM 5.4 transforms, one function per CDM table, following the reviewed specs in
 config/mappings/mimic_iv_demo/ (lookups, constants and literals are read from the specs, not copied into code).
-Pure functions: Silver DataFrames and the vocabulary snapshot in, CDM-shaped DataFrames out; no I/O."""
+Pure functions: Silver DataFrames and the vocabulary snapshot in, CDM-shaped DataFrames out; no I/O. The Week 4
+event tables are cut by domain from omop.events (one mapped row per source row and target)."""
 
 from __future__ import annotations
 
 import re
 from datetime import date
+from functools import reduce
 from typing import Any
 
 from pyspark.sql import Column, DataFrame, SparkSession, Window
@@ -184,12 +186,24 @@ def condition_occurrence(diagnoses: DataFrame, admissions: DataFrame, concept_so
     return condition, metrics
 
 
-def observation_period(visits: DataFrame, conditions: DataFrame, spec: dict[str, Any]) -> DataFrame:
-    """Spec derived.events: every event of the person in the CDM tables of this ETL; NULL end = start."""
-    events = (visits.select("person_id", F.col("visit_start_date").alias("_s"),
-                            F.coalesce("visit_end_date", "visit_start_date").alias("_e"))
-              .unionByName(conditions.select("person_id", F.col("condition_start_date").alias("_s"),
-                                             F.coalesce("condition_end_date", "condition_start_date").alias("_e"))))
+# Start and end date columns of every CDM event table (observation_period spec derived.events, decision O-4).
+EVENT_DATES = {"visit_occurrence": ("visit_start_date", "visit_end_date"),
+               "condition_occurrence": ("condition_start_date", "condition_end_date"),
+               "procedure_occurrence": ("procedure_date", "procedure_end_date"),
+               "measurement": ("measurement_date", None),
+               "observation": ("observation_date", None),
+               "drug_exposure": ("drug_exposure_start_date", "drug_exposure_end_date")}
+
+
+def event_dates(name: str, df: DataFrame) -> DataFrame:
+    start, end = EVENT_DATES[name]
+    return df.select("person_id", F.col(start).alias("_s"),
+                     (F.coalesce(F.col(end), F.col(start)) if end else F.col(start)).alias("_e"))
+
+
+def observation_period(tables: dict[str, DataFrame], spec: dict[str, Any]) -> DataFrame:
+    """Spec derived.events: every event of the person in the CDM event tables of this ETL; NULL end = start."""
+    events = reduce(DataFrame.unionByName, [event_dates(name, df) for name, df in tables.items()])
     periods = events.groupBy("person_id").agg(F.min("_s").alias("observation_period_start_date"),
                                               F.max("_e").alias("observation_period_end_date"))
     return periods.select(
@@ -220,3 +234,184 @@ def cdm_source(spark: SparkSession, spec: dict[str, Any], *, vocabulary_version:
               "source_documentation_reference string, cdm_etl_reference string, source_release_date date, "
               "cdm_release_date date, cdm_version string, cdm_version_concept_id int, vocabulary_version string")
     return spark.createDataFrame([tuple(row.values())], schema)
+
+
+# --- Week 4 event tables (specs procedure_occurrence, measurement, observation, drug_exposure) ----------------------
+
+ID_ORDER = ["rank", "k1", "k2", "k3", "concept_id"]         # decision EV-1
+
+
+def type_concept(spec: dict[str, Any]) -> Column:
+    """concepts.type_by_source of the spec; a source the spec does not name gives NULL (a NOT NULL gate fails)."""
+    expr = F.lit(None).cast("int")
+    for source, concept in spec["concepts"]["type_by_source"].items():
+        expr = F.when(F.col("source") == source, F.lit(int(concept["concept_id"]))).otherwise(expr)
+    return expr
+
+
+def event_table(events: DataFrame, spec: dict[str, Any], id_name: str, columns: dict[str, Column]) -> DataFrame:
+    """The events of the spec's domain, with IDs in the EV-1 order."""
+    rows = events.where(F.col("domain") == spec["domain"]).select(
+        *ID_ORDER, *[column.alias(name) for name, column in columns.items()])
+    return sequence_ids(rows, ID_ORDER, id_name).drop(*ID_ORDER)
+
+
+def procedure_occurrence(events: DataFrame, spec: dict[str, Any]) -> DataFrame:
+    return event_table(events, spec, "procedure_occurrence_id", {
+        "person_id": F.col("person_id"),
+        "procedure_concept_id": F.col("concept_id"),
+        "procedure_date": F.col("start_datetime").cast("date"),
+        "procedure_datetime": F.col("start_datetime"),
+        "procedure_end_date": F.col("end_datetime").cast("date"),
+        "procedure_end_datetime": F.col("end_datetime"),
+        "procedure_type_concept_id": type_concept(spec),
+        "modifier_concept_id": null("int"),
+        "quantity": null("int"),
+        "provider_id": null("int"),
+        "visit_occurrence_id": F.col("visit_occurrence_id"),
+        "visit_detail_id": null("int"),
+        "procedure_source_value": F.col("source_value"),
+        "procedure_source_concept_id": F.col("source_concept_id"),
+        "modifier_source_value": null("string"),
+    })
+
+
+def measurement(events: DataFrame, spec: dict[str, Any]) -> DataFrame:
+    return event_table(events, spec, "measurement_id", {
+        "person_id": F.col("person_id"),
+        "measurement_concept_id": F.col("concept_id"),
+        "measurement_date": F.col("start_datetime").cast("date"),
+        "measurement_datetime": F.col("start_datetime"),
+        "measurement_time": null("string"),
+        "measurement_type_concept_id": type_concept(spec),
+        "operator_concept_id": F.col("operator_concept_id"),
+        "value_as_number": F.col("value_as_number"),
+        "value_as_concept_id": null("int"),
+        "unit_concept_id": F.col("unit_concept_id"),
+        "range_low": F.col("range_low"),
+        "range_high": F.col("range_high"),
+        "provider_id": null("int"),
+        "visit_occurrence_id": F.col("visit_occurrence_id"),
+        "visit_detail_id": null("int"),
+        "measurement_source_value": F.col("source_value"),
+        "measurement_source_concept_id": F.col("source_concept_id"),
+        "unit_source_value": F.col("unit_source_value"),
+        "unit_source_concept_id": null("int"),
+        "value_source_value": F.col("value_source_value"),
+        "measurement_event_id": null("int"),
+        "meas_event_field_concept_id": null("int"),
+    })
+
+
+def observation(events: DataFrame, spec: dict[str, Any]) -> DataFrame:
+    return event_table(events, spec, "observation_id", {
+        "person_id": F.col("person_id"),
+        "observation_concept_id": F.col("concept_id"),
+        "observation_date": F.col("start_datetime").cast("date"),
+        "observation_datetime": F.col("start_datetime"),
+        "observation_type_concept_id": type_concept(spec),
+        "value_as_number": F.col("value_as_number"),
+        "value_as_string": F.col("value_as_string"),
+        "value_as_concept_id": F.col("value_as_concept_id"),
+        "qualifier_concept_id": null("int"),
+        "unit_concept_id": F.col("unit_concept_id"),
+        "provider_id": null("int"),
+        "visit_occurrence_id": F.col("visit_occurrence_id"),
+        "visit_detail_id": null("int"),
+        "observation_source_value": F.col("source_value"),
+        "observation_source_concept_id": F.col("source_concept_id"),
+        "unit_source_value": F.col("unit_source_value"),
+        "qualifier_source_value": null("string"),
+        "value_source_value": F.col("value_source_value"),
+        "observation_event_id": null("int"),
+        "obs_event_field_concept_id": null("int"),
+    })
+
+
+def drug_exposure(events: DataFrame, spec: dict[str, Any]) -> DataFrame:
+    end = F.coalesce(F.col("end_datetime"), F.col("start_datetime"))          # routed procedures: the chartdate
+    return event_table(events, spec, "drug_exposure_id", {
+        "person_id": F.col("person_id"),
+        "drug_concept_id": F.col("concept_id"),
+        "drug_exposure_start_date": F.col("start_datetime").cast("date"),
+        "drug_exposure_start_datetime": F.col("start_datetime"),
+        "drug_exposure_end_date": end.cast("date"),
+        "drug_exposure_end_datetime": end,
+        "verbatim_end_date": null("date"),
+        "drug_type_concept_id": type_concept(spec),
+        "stop_reason": null("string"),
+        "refills": null("int"),
+        "quantity": F.col("quantity"),
+        "days_supply": null("int"),
+        "sig": null("string"),
+        "route_concept_id": F.col("route_concept_id"),
+        "lot_number": null("string"),
+        "provider_id": null("int"),
+        "visit_occurrence_id": F.col("visit_occurrence_id"),
+        "visit_detail_id": null("int"),
+        "drug_source_value": F.col("source_value"),
+        "drug_source_concept_id": F.col("source_concept_id"),
+        "route_source_value": F.col("route_source_value"),
+        "dose_unit_source_value": F.col("dose_unit_source_value"),
+    })
+
+
+def death(patients: DataFrame, admissions: DataFrame, spec: dict[str, Any]) -> DataFrame:
+    """Every patient with dod (DT-1); the in-hospital deathtime as datetime when it falls on dod (DT-2), type by
+    where the death is known from (DT-3)."""
+    in_hospital = (admissions.where(F.col("deathtime").isNotNull()).groupBy("subject_id")
+                   .agg(F.max("deathtime").alias("_deathtime")))
+    rows = patients.where(F.col("dod").isNotNull()).join(in_hospital, "subject_id", "left")
+    concepts = spec["concepts"]
+    return rows.select(
+        F.col("subject_id").cast("int").alias("person_id"),
+        F.col("dod").alias("death_date"),
+        F.when(F.col("_deathtime").cast("date") == F.col("dod"), F.col("_deathtime")).alias("death_datetime"),
+        F.when(F.col("_deathtime").isNotNull(), F.lit(int(concepts["in_hospital"]["concept_id"])))
+         .otherwise(F.lit(int(concepts["state_record"]["concept_id"]))).alias("death_type_concept_id"),
+        null("int").alias("cause_concept_id"),
+        null("string").alias("cause_source_value"),
+        null("int").alias("cause_source_concept_id"))
+
+
+def islands(df: DataFrame, keys: list[str], gap_days: int) -> DataFrame:
+    """Adds _grp: per key, rows sorted by (_s, _e) start a new group when _s is more than gap_days after the latest
+    _e seen so far (condition_era/drug_era derived.era; equals the OHDSI end-date padding)."""
+    order = Window.partitionBy(*keys).orderBy("_s", "_e")
+    before = order.rowsBetween(Window.unboundedPreceding, -1)
+    df = df.withColumn("_prev", F.max("_e").over(before))
+    new = (F.col("_prev").isNull() | (F.col("_s") > F.date_add(F.col("_prev"), gap_days))).cast("int")
+    return df.withColumn("_grp", F.sum(new).over(order.rowsBetween(Window.unboundedPreceding, 0)))
+
+
+def condition_era(conditions: DataFrame, gap_days: int = 30) -> DataFrame:
+    rows = conditions.where(F.col("condition_concept_id") != 0).select(
+        "person_id", F.col("condition_concept_id").alias("_c"), F.col("condition_start_date").alias("_s"),
+        F.coalesce("condition_end_date", "condition_start_date").alias("_e"))
+    eras = (islands(rows, ["person_id", "_c"], gap_days).groupBy("person_id", "_c", "_grp")
+            .agg(F.min("_s").alias("condition_era_start_date"), F.max("_e").alias("condition_era_end_date"),
+                 F.count(F.lit(1)).cast("int").alias("condition_occurrence_count")))
+    eras = eras.select(F.col("person_id"), F.col("_c").alias("condition_concept_id"), "condition_era_start_date",
+                       "condition_era_end_date", "condition_occurrence_count")
+    return sequence_ids(eras, ["person_id", "condition_concept_id", "condition_era_start_date"], "condition_era_id")
+
+
+def drug_era(drugs: DataFrame, drug_ingredient: DataFrame, gap_days: int = 30) -> DataFrame:
+    """Ingredient-level eras: exposures -> sub-exposures (overlapping or touching) -> eras (gap <= 30 days);
+    gap_days = era length - days of its sub-exposures (drug_era derived)."""
+    pairs = drug_ingredient.select(F.col("drug_concept_id").alias("_d"), F.col("ingredient_concept_id").alias("_c"))
+    rows = (drugs.where(F.col("drug_concept_id") != 0)
+            .join(pairs, F.col("drug_concept_id") == F.col("_d"))
+            .select("person_id", "_c", F.col("drug_exposure_start_date").alias("_s"),
+                    F.col("drug_exposure_end_date").alias("_e")))
+    subs = (islands(rows, ["person_id", "_c"], 0).groupBy("person_id", "_c", "_grp")
+            .agg(F.min("_s").alias("_s"), F.max("_e").alias("_e"), F.count(F.lit(1)).alias("_n"))
+            .drop("_grp").withColumn("_days", F.datediff("_e", "_s")))
+    eras = (islands(subs, ["person_id", "_c"], gap_days).groupBy("person_id", "_c", "_grp")
+            .agg(F.min("_s").alias("drug_era_start_date"), F.max("_e").alias("drug_era_end_date"),
+                 F.sum("_n").cast("int").alias("drug_exposure_count"), F.sum("_days").alias("_exposed")))
+    eras = eras.select("person_id", F.col("_c").alias("drug_concept_id"), "drug_era_start_date", "drug_era_end_date",
+                       "drug_exposure_count",
+                       (F.datediff("drug_era_end_date", "drug_era_start_date") - F.col("_exposed")).cast("int")
+                       .alias("gap_days"))
+    return sequence_ids(eras, ["person_id", "drug_concept_id", "drug_era_start_date"], "drug_era_id")

@@ -13,6 +13,11 @@ from pyspark.sql import SparkSession
 # - Dynamic partition overwrite: rewriting one partition never deletes the others (idempotent reruns).
 # - Datetime parsing with the Spark 3 parser only (CORRECTED): with the default (EXCEPTION) even try_to_timestamp
 #   raises on text such as '2150-1-1' instead of returning NULL, so Silver could not quarantine the row.
+# - Memory (Week 4): in local mode the driver also runs every task, and Spark's default driver heap (1g) ran out in
+#   long sessions with the Week 4 event queries (two builds and a reconciliation in one test session spent their time
+#   in garbage collection). 3g by default (the container allows 6g; SPARK_DRIVER_MEMORY overrides it), and the
+#   in-memory status store keeps fewer finished queries (each keeps its plan). Ignored where the cluster sets them
+#   (AWS Glue).
 BASE_CONF = {
     "spark.sql.session.timeZone": "UTC",
     "spark.driver.extraJavaOptions": "-Duser.timezone=UTC",
@@ -23,6 +28,9 @@ BASE_CONF = {
     "spark.sql.legacy.timeParserPolicy": "CORRECTED",
     "spark.sql.shuffle.partitions": "8",
     "spark.ui.enabled": "false",
+    "spark.sql.ui.retainedExecutions": "50",
+    "spark.ui.retainedJobs": "200",
+    "spark.ui.retainedStages": "200",
 }
 
 
@@ -30,7 +38,7 @@ def get_spark(app_name: str, *, master: str | None = None, jdbc: bool = False,
               extra_conf: dict[str, str] | None = None) -> SparkSession:
     """Create or reuse the session. `jdbc=True` adds the pgJDBC jar the image pins (env OMOP_JDBC_JAR)."""
     builder = SparkSession.builder.appName(app_name).master(master or os.environ.get("SPARK_MASTER", "local[*]"))
-    conf = dict(BASE_CONF)
+    conf = {**BASE_CONF, "spark.driver.memory": os.environ.get("SPARK_DRIVER_MEMORY", "3g")}
     if jdbc:
         jar = os.environ.get("OMOP_JDBC_JAR")
         if not jar or not os.path.isfile(jar):

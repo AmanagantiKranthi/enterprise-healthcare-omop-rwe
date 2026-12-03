@@ -6,7 +6,8 @@ Usage (Spark container):
 
 Steps: inputs (Silver tables with their lineage, the vocabulary snapshot) → transforms from the reviewed specs →
 gates on the new tables (DDL columns and types, NOT NULL, varchar lengths, primary keys, foreign keys inside the CDM,
-observation-period coverage, condition routing) → Parquet written under _staging, read back, swapped in →
+observation-period coverage, condition routing, Week 4 event routing by domain, dates, eras) → Parquet written under
+_staging, read back, swapped in →
 PostgreSQL, atomic: Spark writes shadow tables in <schema>_load, then one transaction empties the CDM schema (this
 ETL owns it) and copies them in, parents before children; row counts compared with the Parquet files.
 Evidence (counts only): docs/evidence/omop_<schema>.md.
@@ -32,19 +33,39 @@ from omop_lakehouse.common.publish import drop_staging, publish, staging_dir
 from omop_lakehouse.common.runlog import RunContext, utc_now
 from omop_lakehouse.common.spark import get_spark
 from omop_lakehouse.common.specs import load_spec
-from omop_lakehouse.omop import cdm_ddl, transforms
+from omop_lakehouse.omop import cdm_ddl, events, transforms
 
-TABLES = ("cdm_source", "person", "observation_period", "visit_occurrence", "condition_occurrence")  # FK order
-SILVER_TABLES = ("patients", "admissions", "diagnoses_icd")
+TABLES = ("cdm_source", "person", "observation_period", "visit_occurrence", "condition_occurrence",  # FK order
+          "procedure_occurrence", "drug_exposure", "measurement", "observation", "death", "condition_era", "drug_era")
+SILVER_TABLES = ("patients", "admissions", "diagnoses_icd", "labevents", "prescriptions", "pharmacy",
+                 "procedures_icd", "hcpcsevents", "drgcodes")
+VOCAB_TABLES = ("concept_source", "maps_to", "concept_unit", "stcm", "stcm_target", "drug_ingredient")
+EVENT_TABLES = ("procedure_occurrence", "measurement", "observation", "drug_exposure")    # cut from omop.events
+PERIOD_TABLES = ("visit_occurrence", "condition_occurrence", *EVENT_TABLES)              # observation_period O-4
+PERSISTENCE_DAYS = 30                                                                     # decisions CE-1, DE-1
 PRIMARY_KEYS = {"person": "person_id", "observation_period": "observation_period_id",
-                "visit_occurrence": "visit_occurrence_id", "condition_occurrence": "condition_occurrence_id"}
+                "visit_occurrence": "visit_occurrence_id", "condition_occurrence": "condition_occurrence_id",
+                "procedure_occurrence": "procedure_occurrence_id", "drug_exposure": "drug_exposure_id",
+                "measurement": "measurement_id", "observation": "observation_id", "death": "person_id",
+                "condition_era": "condition_era_id", "drug_era": "drug_era_id"}
 FOREIGN_KEYS = [  # inside the CDM; foreign keys to vocab.concept are enforced by PostgreSQL (strict FK step)
     ("observation_period", "person_id", "person", "person_id"),
     ("visit_occurrence", "person_id", "person", "person_id"),
     ("visit_occurrence", "preceding_visit_occurrence_id", "visit_occurrence", "visit_occurrence_id"),
     ("condition_occurrence", "person_id", "person", "person_id"),
     ("condition_occurrence", "visit_occurrence_id", "visit_occurrence", "visit_occurrence_id"),
+    *[(t, c, parent, pc) for t in EVENT_TABLES for c, parent, pc in (
+        ("person_id", "person", "person_id"), ("visit_occurrence_id", "visit_occurrence", "visit_occurrence_id"))],
+    ("death", "person_id", "person", "person_id"),
+    ("condition_era", "person_id", "person", "person_id"),
+    ("drug_era", "person_id", "person", "person_id"),
 ]
+# DataQualityDashboard v2.9.1 field-level thresholds (percent of rows with concept_id 0), reported per table
+DQD_ZERO = {"condition_occurrence": ("condition_concept_id", 5, "condition_source_concept_id", 10),
+            "procedure_occurrence": ("procedure_concept_id", 5, "procedure_source_concept_id", 10),
+            "measurement": ("measurement_concept_id", 5, "measurement_source_concept_id", 10),
+            "observation": ("observation_concept_id", 5, "observation_source_concept_id", 10),
+            "drug_exposure": ("drug_concept_id", 5, "drug_source_concept_id", 10)}
 
 
 class BuildError(RuntimeError):
@@ -65,17 +86,25 @@ def read_inputs(spark: SparkSession, source: str) -> tuple[dict[str, DataFrame],
     if not (vocab / "_snapshot.json").exists():
         raise BuildError("vocabulary snapshot not found (run omop_lakehouse.silver.vocab_snapshot first)")
     snapshot = json.loads((vocab / "_snapshot.json").read_text(encoding="utf-8"))
-    lineage["vocabulary"] = {"release": snapshot["versions"]["None"], "snapshot_run_id": snapshot["run_id"]}
-    frames["concept_source"] = spark.read.parquet(str(vocab / "concept_source"))
-    frames["maps_to"] = spark.read.parquet(str(vocab / "maps_to"))
+    lineage["vocabulary"] = {"release": snapshot["versions"]["None"], "snapshot_run_id": snapshot["run_id"],
+                             "stcm_sha256": snapshot.get("stcm_sha256")}
+    for table in VOCAB_TABLES:
+        if not (vocab / table).exists():
+            raise BuildError(f"vocabulary snapshot has no {table!r} (rerun omop_lakehouse.silver.vocab_snapshot)")
+        frames[table] = spark.read.parquet(str(vocab / table))
     return frames, lineage
+
+
+def coverage(source: str) -> dict[str, Any]:
+    """Concept-matching rules and domain routing of a source (config/mappings/coverage.yaml)."""
+    config = yaml.safe_load((repo_root() / "config" / "mappings" / "coverage.yaml").read_text(encoding="utf-8"))
+    return config["sources"][source]
 
 
 def matching_rule(source: str, spec_name: str) -> dict[str, Any]:
     """The spec's concept-matching rule in machine-readable form (config/mappings/coverage.yaml)."""
-    config = yaml.safe_load((repo_root() / "config" / "mappings" / "coverage.yaml").read_text(encoding="utf-8"))
     # entries without a spec (measured before their spec exists) are not matching rules of any table yet
-    entries = [e for e in config["sources"][source]["entries"] if e.get("spec") == spec_name]
+    entries = [e for e in coverage(source)["entries"] if e.get("spec") == spec_name]
     if len(entries) != 1:
         raise BuildError(f"config/mappings/coverage.yaml needs exactly one entry for spec {spec_name!r}")
     return entries[0]
@@ -88,18 +117,34 @@ def build_tables(spark: SparkSession, source: str, inputs: dict[str, DataFrame],
     if len(schemas) != 1:
         raise BuildError(f"specs target more than one schema: {sorted(schemas)}")
     schema = schemas.pop()
-    patients, admissions, diagnoses = (inputs[t] for t in SILVER_TABLES)
+    patients, admissions, diagnoses = (inputs[t] for t in ("patients", "admissions", "diagnoses_icd"))
     person = transforms.person(patients, admissions, specs["person"])
     visits = transforms.visit_occurrence(admissions, specs["visit_occurrence"])
     conditions, routing = transforms.condition_occurrence(
         diagnoses, admissions, inputs["concept_source"], inputs["maps_to"], specs["condition_occurrence"],
         matching_rule(source, "condition_occurrence"))
-    periods = transforms.observation_period(visits, conditions, specs["observation_period"])
+    cov = coverage(source)
+    rules = {e["name"]: e for e in cov["entries"]}
+    silver = {t: inputs[t] for t in SILVER_TABLES}
+    vocab = {t: inputs[t] for t in VOCAB_TABLES}
+    mapped = events.all_events(silver, vocab, specs, rules).persist()
+    event_tables = {"procedure_occurrence": transforms.procedure_occurrence(mapped, specs["procedure_occurrence"]),
+                    "measurement": transforms.measurement(mapped, specs["measurement"]),
+                    "observation": transforms.observation(mapped, specs["observation"]),
+                    "drug_exposure": transforms.drug_exposure(mapped, specs["drug_exposure"])}
+    event_tables = {name: cdm_ddl.conform(df, schema, name).persist() for name, df in event_tables.items()}
+    periods = transforms.observation_period({"visit_occurrence": visits, "condition_occurrence": conditions,
+                                             **event_tables}, specs["observation_period"])
     source_row = transforms.cdm_source(spark, specs["cdm_source"], vocabulary_version=lineage["vocabulary"]["release"],
                                        run_date=date.fromisoformat(run.started_at[:10]), git_commit=run.git_commit)
     built = {"cdm_source": source_row, "person": person, "observation_period": periods,
-             "visit_occurrence": visits, "condition_occurrence": conditions}
-    tables = {name: cdm_ddl.conform(df, schema, name).persist() for name, df in built.items()}
+             "visit_occurrence": visits, "condition_occurrence": conditions, **event_tables,
+             "death": transforms.death(patients, admissions, specs["death"]),
+             "condition_era": transforms.condition_era(conditions, PERSISTENCE_DAYS),
+             "drug_era": transforms.drug_era(event_tables["drug_exposure"], vocab["drug_ingredient"],
+                                             PERSISTENCE_DAYS)}
+    tables = {name: df if name in event_tables else cdm_ddl.conform(df, schema, name).persist()
+              for name, df in built.items()}
     lk_p, lk_v = specs["person"]["lookups"], specs["visit_occurrence"]["lookups"]
     first_race = transforms.person(patients, admissions, specs["person"]).select(
         F.col("race_source_value").alias("race"))
@@ -110,8 +155,49 @@ def build_tables(spark: SparkSession, source: str, inputs: dict[str, DataFrame],
     uncovered = {f"{table}.{name}": values for table, df, lookups in checks
                  for name, values in transforms.lookup_metrics(df, lookups).items()}
     metrics = {"routing": routing, "uncovered": uncovered,
-               "specs": {t: f"{s['version']} ({s['status']})" for t, s in specs.items()}}
+               "specs": {t: f"{s['version']} ({s['status']})" for t, s in specs.items()},
+               "events": event_metrics(mapped, silver, vocab, rules, cov["routing"], tables)}
+    mapped.unpersist()
     return schema, tables, metrics
+
+
+def event_metrics(mapped: DataFrame, silver: dict[str, DataFrame], vocab: dict[str, DataFrame],
+                  rules: dict[str, dict[str, Any]], routing: dict[str, Any], tables: dict[str, DataFrame]
+                  ) -> dict[str, Any]:
+    """Counts for the Week 4 gates and evidence: the routing matrix, identities, map usage and concept-0 shares."""
+    matrix: dict[str, dict[str, int]] = {}
+    for r in mapped.groupBy("source", "domain").count().collect():
+        matrix.setdefault(r["source"], {})[r["domain"]] = r["count"]
+    known = set(routing["tables"]) | set(routing["not_written"])
+    stcm = vocab["stcm"].where(F.col("invalid_reason").isNull())
+    zero = {}
+    for table, (std, std_max, src, src_max) in DQD_ZERO.items():
+        df, n = tables[table], tables[table].count()
+        z = df.agg(F.sum((F.col(std) == 0).cast("int")).alias("s"), F.sum((F.col(src) == 0).cast("int")).alias("r")
+                   ).first()
+        zero[table] = {"rows": n, "concept_0": int(z["s"] or 0), "source_concept_0": int(z["r"] or 0),
+                       "fields": [std, std_max, src, src_max]}
+    m, d = tables["measurement"], tables["drug_exposure"]
+    return {
+        "matrix": matrix,
+        "source_rows": {t: silver[t].count() for t in ("diagnoses_icd", "procedures_icd", "hcpcsevents", "labevents",
+                                                       "prescriptions", "drgcodes")},
+        "not_written_reasons": dict(routing["not_written"]),
+        "unexpected_domain_rows": sum(n for doms in matrix.values() for dom, n in doms.items() if dom not in known),
+        "condition_rows_outside_diagnoses": sum(doms.get("Condition", 0) for src, doms in matrix.items()
+                                                if src != "diagnoses_icd"),
+        "not_written": {dom: sum(doms.get(dom, 0) for doms in matrix.values()) for dom in routing["not_written"]},
+        "ambiguous": events.ambiguous_codes(silver, vocab, rules),
+        "custom_map_codes_with_several_targets": stcm.groupBy("source_vocabulary_id", "source_code").count()
+                                                    .where(F.col("count") > 1).count(),
+        "concept_zero": zero,
+        "unit_0": m.where(F.col("unit_concept_id") == 0).count(),
+        "unit_rows": m.where(F.col("unit_source_value").isNotNull()).count(),
+        "route_0": d.where(F.col("route_concept_id") == 0).count(),
+        "route_rows": d.where(F.col("route_source_value").isNotNull()).count(),
+        "drug_rows_without_ingredient": d.where(F.col("drug_concept_id") != 0).join(
+            vocab["drug_ingredient"].select("drug_concept_id").distinct(), "drug_concept_id", "left_anti").count(),
+    }
 
 
 def gates(schema: str, tables: dict[str, DataFrame], metrics: dict[str, Any]) -> list[dict[str, Any]]:
@@ -131,21 +217,40 @@ def gates(schema: str, tables: dict[str, DataFrame], metrics: dict[str, Any]) ->
                    .join(tables[parent].select(F.col(parent_column).alias("_parent")),
                          F.col(column) == F.col("_parent"), "left_anti").count())
         add(f"foreign key {column} -> {parent}.{parent_column} (orphans)", child, orphans)
-    periods = tables["observation_period"].select("person_id", F.col("observation_period_start_date").alias("_s"),
-                                                  F.col("observation_period_end_date").alias("_e"))
-    for name, start, end in (("visit_occurrence", "visit_start_date", "visit_end_date"),
-                             ("condition_occurrence", "condition_start_date", "condition_end_date")):
-        outside = (tables[name].join(periods, "person_id", "left")
-                   .where(F.col("_s").isNull() | (F.col(start) < F.col("_s"))
-                          | (F.coalesce(F.col(end), F.col(start)) > F.col("_e"))).count())
+    periods = tables["observation_period"].select("person_id", F.col("observation_period_start_date").alias("_ps"),
+                                                  F.col("observation_period_end_date").alias("_pe"))
+    for name in PERIOD_TABLES:
+        outside = (transforms.event_dates(name, tables[name]).join(periods, "person_id", "left")
+                   .where(F.col("_ps").isNull() | (F.col("_s") < F.col("_ps")) | (F.col("_e") > F.col("_pe"))).count())
         add("events outside the person's observation period", name, outside)
-    add("start date after end date", "observation_period",
-        periods.where(F.col("_s") > F.col("_e")).count())
+    for name, start, end in (("observation_period", "observation_period_start_date", "observation_period_end_date"),
+                             ("procedure_occurrence", "procedure_date", "procedure_end_date"),
+                             ("drug_exposure", "drug_exposure_start_date", "drug_exposure_end_date"),
+                             ("condition_era", "condition_era_start_date", "condition_era_end_date"),
+                             ("drug_era", "drug_era_start_date", "drug_era_end_date")):
+        add("start date after end date", name, tables[name].where(F.col(start) > F.col(end)).count())
+    add("negative gap_days", "drug_era", tables["drug_era"].where(F.col("gap_days") < 0).count())
     r = metrics["routing"]
     add("source codes matching more than one source concept", "condition_occurrence", r["ambiguous_source_codes"])
     add("rows lost when IDs were joined back", "condition_occurrence", r["rows_before_ids"] - r["written"])
     identity = r["written"] + r["routed"] - r["extra_one_to_many"] - r["source_rows"]
     add("source rows = written + routed - extra (difference)", "condition_occurrence", identity)
+    e = metrics["events"]
+    add("events in a domain without a table and not in routing.not_written", "events", e["unexpected_domain_rows"])
+    add("Condition-domain events from sources other than diagnoses_icd (no rule writes them)", "events",
+        e["condition_rows_outside_diagnoses"])
+    add("diagnoses_icd events in Condition - condition_occurrence rows", "condition_occurrence",
+        e["matrix"].get("diagnoses_icd", {}).get("Condition", 0) - r["written"])
+    for name, table in (("Procedure", "procedure_occurrence"), ("Measurement", "measurement"),
+                        ("Observation", "observation"), ("Drug", "drug_exposure")):
+        routed_in = sum(doms.get(name, 0) for doms in e["matrix"].values())
+        add(f"events in {name} - rows written (rows lost when IDs were joined back)", table,
+            routed_in - tables[table].count())
+    add("labevents events - labevents rows (one target per lab item)", "measurement",
+        sum(e["matrix"].get("labevents", {}).values()) - e["source_rows"]["labevents"])
+    for name, n in e["ambiguous"].items():
+        add(f"source codes matching more than one source concept ({name})", "events", n)
+    add("custom map codes with more than one target", "events", e["custom_map_codes_with_several_targets"])
     return results
 
 
@@ -269,7 +374,7 @@ def write_evidence(schema: str, run: RunContext, result: dict[str, Any]) -> Path
                   f"| Written to CONDITION_OCCURRENCE | {r['written']:,} |",
                   f"| of which condition_concept_id = 0 | {r['written_concept_0']:,} "
                   f"({pct(r['written_concept_0'], r['written'])}) |",
-                  f"| Routed to other domains (pending their specs) | {r['routed']:,} |"]
+                  f"| Routed to other domains (written by the table of the domain, see below) | {r['routed']:,} |"]
         lines += [f"| routed to {domain} | {n:,} |" for domain, n in r["routed_by_domain"].items()]
         total = r["written"] + r["routed"] - r["extra_one_to_many"]
         lines += [f"| Extra rows from one-to-many 'Maps to' | {r['extra_one_to_many']:,} |",
@@ -279,6 +384,7 @@ def write_evidence(schema: str, run: RunContext, result: dict[str, Any]) -> Path
         lines += ["| Source vocabulary | Rows | With a source concept |", "| --- | ---: | ---: |"]
         lines += [f"| {v} | {x['rows']:,} | {x['source_concept']:,} ({pct(x['source_concept'], x['rows'])}) |"
                   for v, x in sorted(r["by_vocabulary"].items(), key=lambda kv: str(kv[0]))]
+        lines += event_evidence(metrics["events"])
         lines += ["", "## Lookup coverage", "", "| Lookup | Source values not covered by the spec |",
                   "| --- | ---: |"]
         lines += [f"| {name} | {len(values)} |" for name, values in metrics["uncovered"].items()]
@@ -289,11 +395,44 @@ def write_evidence(schema: str, run: RunContext, result: dict[str, Any]) -> Path
     return path
 
 
+def event_evidence(e: dict[str, Any]) -> list[str]:
+    """Week 4 sections: where every mapped source row went, and the concept-0 shares against the DQD thresholds."""
+    domains = sorted({d for doms in e["matrix"].values() for d in doms})
+    lines = ["", "## Event routing (Week 4 decisions D6, D7)", "",
+             "Rows after concept mapping (one per source row and target), by the target's domain. CONDITION rows of "
+             "diagnoses_icd are written by condition_occurrence; " + ", ".join(
+                 f"{d} is not written ({why})" for d, why in e.get("not_written_reasons", {}).items()) + ".", "",
+             "| Source | Source rows | " + " | ".join(domains) + " |",
+             "| --- | ---: | " + " | ".join("---:" for _ in domains) + " |"]
+    for source, doms in sorted(e["matrix"].items(), key=lambda kv: events.RANK[kv[0]]):
+        rows = e["source_rows"].get(source)
+        lines.append(f"| {source} | {'-' if rows is None else f'{rows:,}'} | "
+                     + " | ".join(f"{doms.get(d, 0):,}" for d in domains) + " |")
+    lines += ["", "Not written: " + ", ".join(f"{d} {n:,}" for d, n in e["not_written"].items()) + ".", "",
+              "## Concept coverage of the event tables", "",
+              "DataQualityDashboard v2.9.1 thresholds, for information here; the DQD run is the formal check.", "",
+              "| Table | Rows | concept_id = 0 | Threshold | source_concept_id = 0 | Threshold |",
+              "| --- | ---: | ---: | ---: | ---: | ---: |"]
+    for table, z in e["concept_zero"].items():
+        std, std_max, src, src_max = z["fields"]
+        lines.append(f"| {table} | {z['rows']:,} | {z['concept_0']:,} ({pct(z['concept_0'], z['rows'])}) | "
+                     f"{std_max}% | {z['source_concept_0']:,} ({pct(z['source_concept_0'], z['rows'])}) | "
+                     f"{src_max}% |")
+    lines += ["", f"- measurement unit_concept_id = 0: {e['unit_0']:,} of {e['unit_rows']:,} rows with a unit "
+              f"({pct(e['unit_0'], e['unit_rows'])})",
+              f"- drug_exposure route_concept_id = 0: {e['route_0']:,} of {e['route_rows']:,} rows with a route "
+              f"({pct(e['route_0'], e['route_rows'])})",
+              f"- drug exposures with a concept but no RxNorm ingredient (left out of DRUG_ERA): "
+              f"{e['drug_rows_without_ingredient']:,}"]
+    return lines
+
+
 def run_build(spark: SparkSession, source: str, *, skip_database: bool = False,
               run: RunContext | None = None) -> tuple[str, dict[str, Any], RunContext]:
     run = run or RunContext(f"omop_{source}")
     result: dict[str, Any] = {"status": "FAIL", "skip_database": skip_database}
     schema = "-"
+    tables: dict[str, DataFrame] = {}
     try:
         with run.step("inputs") as record:
             inputs, lineage = read_inputs(spark, source)
@@ -302,7 +441,7 @@ def run_build(spark: SparkSession, source: str, *, skip_database: bool = False,
         with run.step("transforms") as record:
             schema, tables, metrics = build_tables(spark, source, inputs, lineage, run)
             result["metrics"] = metrics
-            record["metrics"] = {"routing": metrics["routing"]}
+            record["metrics"] = {"routing": metrics["routing"], "events": metrics["events"]}
         with run.step("gates") as record:
             result["gates"] = gates(schema, tables, metrics)
             failed = [g for g in result["gates"] if not g["ok"]]
@@ -326,6 +465,11 @@ def run_build(spark: SparkSession, source: str, *, skip_database: bool = False,
     except Exception as exc:  # noqa: BLE001 - reported as FAIL with the evidence and run manifest
         first_line = str(exc).strip().splitlines()[0][:200] if str(exc).strip() else ""
         result["note"] = f"— {type(exc).__name__}: {first_line}"
+    finally:
+        # Release the cached tables: a long-lived session (tests, notebooks) would otherwise keep every build's
+        # tables, and Spark compares each new query plan with every cached plan.
+        for df in tables.values():
+            df.unpersist()
     return schema, result, run
 
 

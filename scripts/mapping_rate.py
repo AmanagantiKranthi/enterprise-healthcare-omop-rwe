@@ -14,7 +14,8 @@ finds, exactly as the spec does:
 Reported by vocabulary: rows and distinct codes with a source concept, with a standard target, routed to the
 spec's domain or elsewhere, one-to-many codes, codes matching more than one source concept.
 Gate: projected target rows with concept_id 0 against the OHDSI DataQualityDashboard thresholds. The gate decides
-the exit code only for entries whose spec exists; before that it is reported as information for the spec review.
+the exit code only for entries whose spec exists and whose gate is not marked `enforce: false` (Week 4 decision D8,
+with the reason in the configuration); otherwise it is reported as information.
 Content checks (config `content_checks`): source rows and persons whose standard target is a given concept or one of
 its descendants (for the Type 2 diabetes use case); counts from 1 to 4 are shown as <5.
 
@@ -246,9 +247,10 @@ def main(argv: list[str] | None = None) -> int:
         zero_std = 100 * total["target_zero_rows"] / total["target_rows"] if total["target_rows"] else 100.0
         zero_src = 100 * total["target_source_zero_rows"] / total["target_rows"] if total["target_rows"] else 100.0
         ok = zero_std <= gate["standard_max_percent_zero"] and zero_src <= gate["source_max_percent_zero"]
-        enforced = spec is not None
+        enforced = spec is not None and gate.get("enforce", True)
         failed |= enforced and not ok
-        verdict = ("PASS" if ok else "FAIL") if enforced else ("pass" if ok else "fail") + " (information: no spec yet)"
+        reason = "no spec yet" if spec is None else "not enforced, see below"
+        verdict = ("PASS" if ok else "FAIL") if enforced else ("pass" if ok else "fail") + f" (information: {reason})"
         usagi, unmapped = write_usagi_input(args.source, schema, entry, codes)
         target = spec["target"]["table"] if spec else entry["target_table"]
         missing = sum(c["n"] for c in codes if c["missing"])
@@ -264,6 +266,7 @@ def main(argv: list[str] | None = None) -> int:
             f"rows, {zero_std:.2f}% (threshold {gate['standard_max_percent_zero']}%)",
             f"  - `{gate['source_concept_field']}` = 0: {total['target_source_zero_rows']:,} of "
             f"{total['target_rows']:,} rows, {zero_src:.2f}% (threshold {gate['source_max_percent_zero']}%)",
+            *([f"  - Not enforced: {' '.join(gate['why'].split())}"] if spec is not None and not enforced else []),
             f"- Codes matching more than one source concept: {total['ambiguous_codes']} "
             f"({total['ambiguous_rows']:,} rows)"
             + (" (WARN: the join would duplicate these rows)" if total["ambiguous_codes"] else ""),

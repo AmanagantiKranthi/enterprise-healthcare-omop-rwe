@@ -28,9 +28,10 @@ order. Every step writes an evidence file under `docs/evidence/` and the next st
 | 1 | Bronze | `spark python3.11 -m omop_lakehouse.ingestion.bronze --source mimic_iv_demo` | `bronze_mimic_iv_demo.md` | rows = Week 1 counts, SHA-256 = download manifest; a file already in the ledger is skipped |
 | 2 | Silver | `spark python3.11 -m omop_lakehouse.silver.build --source mimic_iv_demo` | `silver_mimic_iv_demo.md` | silver + quarantine = bronze per table, quarantine rate ≤ 1% |
 | 3 | Vocabulary snapshot | `spark python3.11 -m omop_lakehouse.silver.vocab_snapshot` | `vocab_snapshot.md` | Parquet rows = PostgreSQL rows; skipped when the release, the configuration and the custom map are unchanged (`--force` writes again) |
-| 4 | OMOP build and load | `spark python3.11 -m omop_lakehouse.omop.build --source mimic_iv_demo` | `omop_cdm_mimic.md` | 21 gates; PostgreSQL rows = Parquet rows |
+| 3a | Mapping specs (when a spec changes) | `.\.venv\Scripts\python.exe scripts\validate_mapping_specs.py --source mimic_iv_demo` | `mapping_specs_mimic_iv_demo.md` | gates 1–4 PASS for every spec |
+| 4 | OMOP build and load | `spark python3.11 -m omop_lakehouse.omop.build --source mimic_iv_demo` | `omop_cdm_mimic.md` | every gate 0 (Week 4: 12 tables, event routing by domain, eras); PostgreSQL rows = Parquet rows |
 | 5 | Constraints (first load only) | `.\.venv\Scripts\python.exe scripts\apply_cdm_ddl.py --step primary_keys --schema cdm_mimic`, then `--step indices`, then `--step foreign_keys`; then step 4 again | `cdm_ddl_execution_log.md` | PK 23/23, indices 49/49, FK 156/156; the rebuild gives the same fingerprints |
-| 6 | Reconciliation | `spark python3.11 -m omop_lakehouse.quality.reconcile --source mimic_iv_demo` | `reconciliation_mimic_iv_demo.md` | 19/19 checks |
+| 6 | Reconciliation | `spark python3.11 -m omop_lakehouse.quality.reconcile --source mimic_iv_demo` | `reconciliation_mimic_iv_demo.md` | every check equals its expected value (INFO rows have no independent count); first copies the snapshot's custom map to `src_mimic.source_to_concept_map` |
 | 7 | Achilles | `hades Rscript ohdsi/achilles/run_achilles.R` | `data/quality/cdm_mimic/achilles/summary.json` (local) | 0 unexpected error reports, 0 result rows below 5 |
 | 8 | DataQualityDashboard | `hades Rscript ohdsi/dqd/run_dqd.R` | `data/quality/cdm_mimic/dqd/run_summary.json` (local) | DQD errors 0 |
 | 9 | Data quality evidence | `spark python3.11 -m omop_lakehouse.quality.dqd_report --cdm cdm_mimic` | `dqd_cdm_mimic.md` | RAN; every failed check explained in `docs/quality/dqd_cdm_mimic_review.md` |
@@ -58,6 +59,8 @@ so run them after step 4 (and step 5 on a first load).
 | Silver FAIL: quarantine rate above 1% | source rows break the schema contract or a rule | read the reasons in `data/quarantine/…/_reasons`; fix the rule or the source, never the gate |
 | OMOP build FAIL on a gate | the output would break the CDM contract; nothing was published | the evidence file names the gate and the table |
 | `TRUNCATE` refused during a reload | foreign keys are in place | the build truncates every `cdm_mimic` table in one statement; do not truncate tables by hand |
+| A Spark step spends minutes in one query, CPU busy | driver heap too small (local mode runs every task in the driver) | `SPARK_DRIVER_MEMORY` (default 3g, `common/spark.py`); the container allows 6g |
+| OMOP build FAIL: "events in a domain without a table" | a new vocabulary release maps a code to a domain this ETL has no table for | add the domain to `routing.not_written` in `config/mappings/coverage.yaml` with a reason, or build the table |
 | OMOP build fails during the PostgreSQL load | e.g. a foreign-key or NOT NULL error | `cdm_mimic` is unchanged (the swap is one transaction, rolled back); the rejected rows stay in the shadow tables in `cdm_mimic_load` for inspection. Fix the cause and run step 4 again |
 | DQD: `relation results.cohort does not exist` | DQD 2.9.1 looks for COHORT in `cohortDatabaseSchema` | `run_dqd.R` passes `cohortDatabaseSchema = cdm` |
 | `errorReportSql.txt` appears in the repository root | a script ran outside its output folder | the R scripts work inside `data/quality/<cdm>/…`; the file name is git-ignored |

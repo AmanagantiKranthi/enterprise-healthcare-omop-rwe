@@ -7,12 +7,22 @@ import pytest
 from omop_lakehouse.common.specs import SpecError, check_lookup, constant_concept, load_spec
 
 
-@pytest.mark.parametrize("table", ["person", "visit_occurrence", "condition_occurrence", "observation_period",
-                                   "cdm_source"])
-def test_mimic_specs_are_reviewed_and_tested(table):
+@pytest.mark.parametrize(("table", "version"), [("person", "1.0.0"), ("visit_occurrence", "1.0.0"),
+                                              ("condition_occurrence", "1.0.1"), ("cdm_source", "1.0.0")])
+def test_week3_specs_are_reviewed_and_tested(table, version):
     spec = load_spec("mimic_iv_demo", table)
     assert spec["status"] == "tested"
-    assert spec["version"] == "1.0.0" and spec["review"]["reviewed_by"] == "project owner"
+    assert spec["version"] == version and spec["review"]["reviewed_by"] == "project owner"
+
+
+@pytest.mark.parametrize("table", ["observation_period", "procedure_occurrence", "measurement", "observation",
+                                   "drug_exposure", "death", "condition_era", "drug_era"])
+def test_week4_specs_are_reviewed_under_the_delegation(table):
+    spec = load_spec("mimic_iv_demo", table)
+    assert spec["status"] in ("reviewed", "implemented", "tested")
+    assert spec["review"]["reviewed_by"].startswith("mentor, under the project owner's delegation")
+    decided = {d["id"] for d in spec.get("decisions", [])}
+    assert set(spec["review"]["approved_decisions"]) <= decided | {"O-1", "O-2", "O-3"}
 
 
 def test_draft_spec_is_refused(tmp_path, monkeypatch):

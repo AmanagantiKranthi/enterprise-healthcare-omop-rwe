@@ -8,7 +8,8 @@
 #      implementations that agree are evidence that the Spark code does what the spec says.
 #   3. Copies and reruns: PostgreSQL content = Parquet content (fingerprints), and every rebuild from the same
 #      inputs with the same code produced the same tables (run manifests in data/_runs/).
-# Gate: every check equals its expected value. Then the specs can move from implemented to tested.
+# Gate: every check equals its expected value (`value: null` = no independent count, reported as INFO). Then the
+# specs can move from implemented to tested.
 
 sources:
   mimic_iv_demo:
@@ -34,3 +35,42 @@ sources:
       visits_er_and_inpatient:
         value: 182
         basis: "WhiteRabbit scan: admissions.edregtime 33.8% empty, so 275 - 93 visits have ED registration (V-2)"
+      # Week 4 tables. Every number is from evidence written before the build: the Week 4 mapping-rate projection
+      # (docs/evidence/mapping_rate_mimic_iv_demo.md, 2026-12-03 17:17 IST), Week 1 row counts and the Week 4
+      # landing-file profile (counts only, recorded in the specs' profiling sections).
+      rows_procedure_occurrence:
+        value: 789
+        basis: >-
+          mapping_rate: procedures_icd 721 projected rows + hcpcsevents 32 + diagnoses_icd rows x targets in
+          Procedure 36
+      procedure_concept_0:
+        value: 31
+        basis: "mapping_rate: procedures_icd 1 row without a target + 30 CPT4 rows (not licensed, D3)"
+      rows_measurement:
+        value: 107760
+        basis: >-
+          Week 1 row count of hosp/labevents.csv.gz 107,727 (one custom-map target per item; the one item with an
+          Observation target has 0 rows, profile) + mapping_rate diagnoses_icd x Measurement 32 + procedures_icd 1
+      measurement_concept_0:
+        value: 5155
+        basis: "profile 2026-12-03: labevents rows whose itemid is not in the custom map, 107,727 - 102,572"
+      rows_observation:
+        value: 2040
+        basis: >-
+          profile: insurance 275 + marital_status 263 + language 275 recorded values + drgcodes 454; mapping_rate:
+          diagnoses_icd x Observation 744 + hcpcsevents 29
+      rows_drug_exposure:
+        value: 18163
+        basis: "mapping_rate: prescriptions projected 18,162 rows (NDC targets and rows without a target) + procedures_icd x Drug 1"
+      drug_rows_device_not_written:
+        value: 9
+        basis: "mapping_rate: prescriptions rows x NDC targets in the Device domain (D7)"
+      rows_death:
+        value: 31
+        basis: "profile 2026-12-03: patients with dod"
+      rows_condition_era:
+        value: null
+        basis: "no independent count; every era is recomputed in SQL (condition_era_rows_differ)"
+      rows_drug_era:
+        value: null
+        basis: "no independent count; every era is recomputed in SQL (drug_era_rows_differ)"

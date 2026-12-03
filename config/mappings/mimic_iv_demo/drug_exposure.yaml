@@ -1,0 +1,152 @@
+# Source-to-target mapping (STM): MIMIC-IV Demo 2.2 -> OMOP CDM 5.4 DRUG_EXPOSURE
+# Validated by scripts/validate_mapping_specs.py against the DDL, the staging schema and the vocabulary.
+spec: drug_exposure
+source: mimic_iv_demo
+status: reviewed                    # draft -> reviewed -> implemented -> tested; gate: quality/reconcile.py
+version: 1.0.0
+review:
+  reviewed_by: mentor, under the project owner's delegation of 2026-12-03 ("all approvals granted", Week 4 plan)
+  reviewed_on: "2026-12-03"
+  approved_decisions: [EV-1, EV-2, EV-3, DR-1, DR-2, DR-3, DR-4, DR-5]
+  basis: >-
+    Rules follow the OHDSI/MIMIC reference (etl/etl/lk_drug.sql, cdm_drug_exposure.sql @ d209ed37) except where a
+    decision says otherwise. NDC mapping rate measured before this spec (16.71% concept 0 by vocabulary alone,
+    docs/evidence/mapping_rate_mimic_iv_demo.md); the label fallback uses the reviewed custom map.
+target: {cdm_version: "5.4", schema: cdm_mimic, table: drug_exposure}
+domain: Drug
+grain: >-
+  one row per prescriptions row and standard target whose domain is Drug, plus routed rows from procedures_icd,
+  diagnoses_icd and hcpcsevents (decision EV-2); prescriptions rows without any target stay here with
+  drug_concept_id = 0
+source_tables:
+  prescriptions: [subject_id, hadm_id, pharmacy_id, starttime, stoptime, drug_type, drug, ndc, prod_strength,
+                  form_val_disp, form_unit_disp, route]
+  pharmacy: [pharmacy_id, medication]
+  procedures_icd: [subject_id, hadm_id, seq_num, chartdate, icd_code, icd_version]
+  diagnoses_icd: [subject_id, hadm_id, seq_num, icd_code, icd_version]
+  hcpcsevents: [subject_id, hadm_id, chartdate, hcpcs_cd, seq_num]
+  admissions: [hadm_id, admittime, edregtime, dischtime]
+references:
+  - "OHDSI/MIMIC etl/etl/lk_drug.sql, cdm_drug_exposure.sql @ d209ed37bcc533a69923dfd413fb15d53a6dad58"
+profiling: >-
+  Landing 2026-12-03 (counts only): prescriptions 18,087 rows; NDC missing ('0' or empty) 2,631, of which the
+  drug label is in the custom map 2,127; stoptime NULL 14, stoptime before starttime 753 (Silver warning RX-W1);
+  form_val_disp numeric 17,202, text 876, empty 9; route in the custom map 18,024, empty 6; drug label longer than
+  50 characters 870. Vocabulary (mapping_rate): NDC targets Drug 15,128 rows, Device 9.
+
+fields:
+  drug_exposure_id:
+    from: [prescriptions.pharmacy_id, prescriptions.drug_type, prescriptions.drug, procedures_icd.hadm_id]
+    rule: ROW_NUMBER() OVER (ORDER BY source rank, key 1, key 2, key 3, drug_concept_id) (decision EV-1)
+  person_id:
+    rule: "CAST(subject_id AS integer) of the source row"
+    from: [prescriptions.subject_id, procedures_icd.subject_id, diagnoses_icd.subject_id, hcpcsevents.subject_id]
+  drug_concept_id:
+    from: [prescriptions.ndc, prescriptions.drug, prescriptions.prod_strength, pharmacy.medication,
+           procedures_icd.icd_code, diagnoses_icd.icd_code, hcpcsevents.hcpcs_cd]
+    rule: >-
+      prescriptions: the NDC's standard targets ('Maps to'); an NDC without a standard target (or no NDC) -> the
+      target of custom_maps.drug_label for drug_label (see derived); else 0 (decision DR-1). Routed rows: their
+      standard target
+  drug_exposure_start_date: {rule: "CAST(event_start AS date)", from: [prescriptions.starttime, procedures_icd.chartdate, admissions.admittime, admissions.edregtime]}
+  drug_exposure_start_datetime: {rule: "event_start (see derived)", from: [prescriptions.starttime, procedures_icd.chartdate, admissions.admittime, admissions.edregtime]}
+  drug_exposure_end_date: {rule: "CAST(event_end AS date)", from: [prescriptions.starttime, prescriptions.stoptime, procedures_icd.chartdate, admissions.dischtime]}
+  drug_exposure_end_datetime: {rule: "event_end (see derived)", from: [prescriptions.starttime, prescriptions.stoptime, procedures_icd.chartdate, admissions.dischtime]}
+  verbatim_end_date: {rule: "NULL (decision DR-2)"}
+  drug_type_concept_id:
+    rule: lookup type_by_source on the source table (concepts.type_by_source)
+  stop_reason: {rule: "NULL"}
+  refills: {rule: "NULL"}
+  quantity:
+    rule: "prescriptions.form_val_disp when it is a plain number (^[0-9]+([.][0-9]+)?$), else NULL (decision DR-3)"
+    from: [prescriptions.form_val_disp]
+  days_supply: {rule: "NULL"}
+  sig: {rule: "NULL"}
+  route_concept_id:
+    rule: "prescriptions: route empty -> NULL; else target of custom_maps.route; else 0. Routed rows: NULL"
+    from: [prescriptions.route]
+  lot_number: {rule: "NULL"}
+  provider_id: {rule: "NULL"}
+  visit_occurrence_id:
+    rule: "CAST(hadm_id AS integer) of the source row"
+    from: [prescriptions.hadm_id, procedures_icd.hadm_id, diagnoses_icd.hadm_id, hcpcsevents.hadm_id]
+  visit_detail_id: {rule: "NULL"}
+  drug_source_value:
+    rule: >-
+      prescriptions: the NDC when recorded, else LEFT(drug_label, 50) (decision DR-4); routed rows: the code as recorded
+    from: [prescriptions.ndc, prescriptions.drug, prescriptions.prod_strength, pharmacy.medication,
+           procedures_icd.icd_code, diagnoses_icd.icd_code, hcpcsevents.hcpcs_cd]
+  drug_source_concept_id:
+    rule: "prescriptions: the NDC concept, not found -> 0; routed rows: source_concept, not found -> 0"
+    from: [prescriptions.ndc, procedures_icd.icd_code, diagnoses_icd.icd_code, hcpcsevents.hcpcs_cd]
+  route_source_value: {rule: "NULLIF(TRIM(prescriptions.route), '')", from: [prescriptions.route]}
+  dose_unit_source_value: {rule: "NULLIF(TRIM(prescriptions.form_unit_disp), '') (unit of quantity)", from: [prescriptions.form_unit_disp]}
+
+derived:
+  ndc: NULLIF(TRIM(ndc), '') with the placeholder '0' read as missing (config/mappings/coverage.yaml, prescriptions)
+  drug_label: >-
+    TRIM(COALESCE(CASE WHEN drug IN ('Bag', 'Vial', 'Syringe', 'Syringe.', 'Syringe (Neonatal)', 'Syringe (Chemo)',
+    'Soln', 'Soln.', 'Sodium Chloride 0.9%  Flush') THEN pharmacy.medication ELSE drug END, '') || ' ' ||
+    COALESCE(prod_strength, '')), the key of the OHDSI custom map (lk_drug.sql gcpt_source_code)
+  event_start: "prescriptions: starttime (Silver rule RX-1 quarantines rows without it); routed rows as in their own spec"
+  event_end: >-
+    prescriptions: stoptime when it is not before starttime, else starttime (753 rows stop before they start, 14 have
+    no stop; same rule as the reference). Routed procedures_icd rows: chartdate; routed diagnoses: dischtime.
+  ids: as in procedure_occurrence derived.ids (decision EV-1)
+
+custom_maps:                        # source_vocabulary_id in config/mappings/mimic_iv_demo/source_to_concept_map.csv
+  drug_label: mimiciv_drug_ndc
+  route: mimiciv_drug_route
+
+concepts:
+  type_by_source:
+    prescriptions: {concept_id: 32838, domain: Type Concept, name_hint: EHR prescription}
+    procedures_icd: {concept_id: 32821, domain: Type Concept, name_hint: EHR billing record}
+    diagnoses_icd: {concept_id: 32821, domain: Type Concept, name_hint: EHR billing record}
+    hcpcsevents: {concept_id: 32821, domain: Type Concept, name_hint: EHR billing record}
+
+decisions:
+  - id: EV-1
+    topic: IDs of event tables fed by several sources
+    choice: as in procedure_occurrence (prescriptions key pharmacy_id, drug_type ':' drug; text in byte order)
+    why: repeatable IDs for unchanged inputs
+  - id: EV-2
+    topic: routing by domain
+    choice: the standard target's domain decides the table (Week 4 decision D6)
+    why: OMOP CDM convention
+  - id: EV-3
+    topic: targets in domains without a table
+    choice: NDC targets in the Device domain (9 rows) are counted and not written (Week 4 decision D7)
+    why: DEVICE_EXPOSURE is not built yet; a device concept in DRUG_EXPOSURE breaks domain conformance
+  - id: DR-1
+    topic: drug concept
+    choice: NDC 'Maps to' first, then the reviewed OHDSI label map, else 0 (same order as the reference)
+    why: >-
+      NDC is the recorded identifier; the label map covers prescriptions without an NDC (2,127 of 2,631 rows). The
+      label 'Fat Emulsion 20% 1 Syringe' is excluded from the map by review (Week 4 decision D6)
+  - id: DR-2
+    topic: verbatim_end_date
+    choice: NULL
+    why: >-
+      MIMIC stoptime is an order stop time, not a documented end of exposure, and 753 rows stop before they start;
+      the recorded value stays in Silver
+  - id: DR-3
+    topic: quantity
+    choice: form_val_disp only when it is a plain number; ranges and text give NULL
+    why: >-
+      the reference extracts the first number from any text (e.g. '1-2' -> 1), which invents precision; 876 text
+      values stay in Silver
+  - id: DR-4
+    topic: drug_source_value
+    choice: the NDC when recorded, else the drug label cut to 50 characters (DDL length)
+    why: the NDC is the source code; the label is the key of the fallback map (870 labels are longer than 50)
+  - id: DR-5
+    topic: drug_type_concept_id
+    choice: 32838 EHR prescription for prescriptions; 32821 EHR billing record for routed billing codes
+    why: same as the OHDSI reference for prescriptions
+
+quality_checks:
+  - drug_exposure_id unique; every person_id in person and every visit_occurrence_id in visit_occurrence
+  - every row lies within its person's observation period; drug_exposure_end_date >= drug_exposure_start_date
+  - prescriptions rows + extra rows from one-to-many NDC maps = rows written + Device rows not written
+  - drug_concept_id = 0 and drug_source_concept_id = 0 shares against the DataQualityDashboard v2.9.1 thresholds

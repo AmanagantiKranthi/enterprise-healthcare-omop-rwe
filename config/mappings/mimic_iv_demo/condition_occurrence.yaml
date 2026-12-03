@@ -2,7 +2,9 @@
 spec: condition_occurrence
 source: mimic_iv_demo
 status: tested                      # draft -> reviewed -> implemented -> tested; gate: quality/reconcile.py
-version: 1.0.0
+version: 1.0.1
+changes:
+  - {version: 1.0.1, date: "2026-12-03", change: "derived.domain_routing names the tables that now take the routed rows; rules unchanged"}
 review:                             # first reviewed baseline; any rule change from here bumps the version
   reviewed_by: project owner
   reviewed_on: "2026-12-03"
@@ -64,9 +66,10 @@ derived:
     vocab.concept_relationship 'Maps to' (invalid_reason IS NULL) from source_concept to a concept with
     standard_concept = 'S' and invalid_reason IS NULL.
   domain_routing: >-
-    Only targets with domain_id = 'Condition' go to this table. Targets in other domains (for example
-    Observation or Procedure) are counted in the mapping report and will be routed by their own specs.
-    Codes with no source concept or no 'Maps to' stay here with condition_concept_id = 0.
+    Only targets with domain_id = 'Condition' go to this table. Targets in other domains go to the table of
+    their domain (Week 4: OBSERVATION, PROCEDURE_OCCURRENCE, MEASUREMENT, DRUG_EXPOSURE; Device and Episode are
+    counted and not written, Week 4 decision D7). Codes with no source concept or no 'Maps to' stay here with
+    condition_concept_id = 0.
 
 lookups:
   condition_status:

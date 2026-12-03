@@ -1,0 +1,63 @@
+# Source-to-target mapping (STM): OMOP CDM 5.4 DRUG_EXPOSURE -> DRUG_ERA (derived table)
+# Validated by scripts/validate_mapping_specs.py; the CDM table it reads is not a staging table, so it is named in
+# `derived_from` and source_tables lists the staging fields behind it.
+spec: drug_era
+source: mimic_iv_demo
+status: reviewed                    # draft -> reviewed -> implemented -> tested; gate: quality/reconcile.py
+version: 1.0.0
+review:
+  reviewed_by: mentor, under the project owner's delegation of 2026-12-03 ("all approvals granted", Week 4 plan)
+  reviewed_on: "2026-12-03"
+  approved_decisions: [DE-1, DE-2, DE-3]
+  basis: OHDSI standard era logic (CDM v5 era scripts), ingredient level, 30-day persistence window.
+target: {cdm_version: "5.4", schema: cdm_mimic, table: drug_era}
+derived_from: [drug_exposure]
+grain: >-
+  one row per person, ingredient and span of exposures to drugs containing that ingredient in which no gap between
+  exposures exceeds 30 days
+source_tables:
+  prescriptions: [subject_id, ndc, drug, starttime, stoptime]
+references:
+  - "OHDSI CommonDataModel era logic: drug eras at ingredient level, 30-day persistence window (CDM 5.4 documentation, DRUG_ERA)"
+
+fields:
+  drug_era_id: {rule: "ROW_NUMBER() OVER (ORDER BY person_id, drug_concept_id, drug_era_start_date) (DE-3)"}
+  person_id: {rule: drug_exposure.person_id, from: [prescriptions.subject_id]}
+  drug_concept_id:
+    rule: ingredient of the exposure's drug_concept_id (vocabulary snapshot drug_ingredient, see derived)
+    from: [prescriptions.ndc, prescriptions.drug]
+  drug_era_start_date: {rule: MIN(drug_exposure_start_date) of the era, from: [prescriptions.starttime]}
+  drug_era_end_date: {rule: MAX(end) of the era's sub-exposures (see derived), from: [prescriptions.stoptime]}
+  drug_exposure_count: {rule: COUNT(*) of the exposures in the era}
+  gap_days: {rule: "(drug_era_end_date - drug_era_start_date) - SUM(days of the era's sub-exposures) (see derived)"}
+
+derived:
+  ingredient: >-
+    vocab.concept_ancestor from the drug concept to an ancestor of class Ingredient in RxNorm or RxNorm Extension
+    (standard, valid); a drug with several ingredients gives one exposure per ingredient; drug_concept_id = 0 and
+    drugs without an ingredient are left out (counted in the build evidence)
+  sub_exposure: >-
+    per person and ingredient, exposures merged when they overlap or touch (start <= latest end so far); its days =
+    end - start
+  era: >-
+    sub-exposures merged when the next start is at most 30 days after the latest end so far; drug_era_end_date is the
+    latest end (no padding)
+
+decisions:
+  - id: DE-1
+    topic: persistence window
+    choice: 30 days
+    why: OHDSI standard
+  - id: DE-2
+    topic: exposure end
+    choice: drug_exposure_end_date as written (always present in this ETL, never before the start)
+    why: the standard script's COALESCE(end, start + days_supply, start + 1) never applies here
+  - id: DE-3
+    topic: drug_era_id
+    choice: ROW_NUMBER over (person_id, ingredient, era start)
+    why: repeatable IDs
+
+quality_checks:
+  - drug_era_id unique; every person_id in person
+  - drug_era_start_date <= drug_era_end_date; gap_days >= 0
+  - SUM(drug_exposure_count) = exposures x ingredients for drug_concept_id <> 0

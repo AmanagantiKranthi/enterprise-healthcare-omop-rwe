@@ -4,8 +4,13 @@
 # (spec keys derived.source_vocabulary, source_concept, standard_target, domain_routing). If the spec rule
 # changes, change the entry too; the script prints the spec version it was checked against.
 #
-# Before a spec exists (Week 4: entries without `spec`), the entry states the planned rule; its gate is reported as
-# information for the spec review and does not fail the run.
+# Before a spec exists, the entry states the planned rule; its gate is reported as information for the spec review
+# and does not fail the run. An entry with a spec can also be marked `gate: {enforce: false, why: ...}` when this
+# vocabulary-only projection cannot measure the built table (Week 4 decision D8); the OMOP build evidence and the
+# DataQualityDashboard then measure the table itself.
+#
+# routing (Week 4 decisions D6, D7): the domain of a standard target decides the CDM table; `not_written` lists the
+# domains this ETL has no table for (counted, not written). A target in any other domain fails the build.
 #
 # vocabulary (source vocabulary of a row):
 #   field + values - from a version field (e.g. icd_version 9 -> ICD9CM)
@@ -48,6 +53,7 @@ sources:
       # lk_drug.sql @ d209ed37 use the same vocabularies). Thresholds: DataQualityDashboard v2.9.1 field level,
       # procedure_* and drug_* rows (5% concept_id 0, 10% source_concept_id 0).
       - name: procedures
+        spec: procedure_occurrence
         table: procedures_icd
         code: icd_code
         vocabulary:
@@ -64,6 +70,7 @@ sources:
           source_max_percent_zero: 10
 
       - name: hcpcs
+        spec: procedure_occurrence
         table: hcpcsevents
         code: hcpcs_cd
         vocabulary:
@@ -78,12 +85,17 @@ sources:
           CPT4 is not in the vocabulary (it needs a UMLS licence; Week 4 decision D3), so CPT4 codes have no source
           concept by design.
         gate:
+          enforce: false
+          why: >-
+            CPT4 is not licensed (D3), so 30 of the 32 projected rows have concept_id 0 by decision; the threshold
+            applies to the whole PROCEDURE_OCCURRENCE table (procedures + hcpcs + routed rows), measured by the build
           standard_concept_field: procedure_concept_id
           standard_max_percent_zero: 5
           source_concept_field: procedure_source_concept_id
           source_max_percent_zero: 10
 
       - name: prescriptions
+        spec: drug_exposure
         table: prescriptions
         code: ndc
         vocabulary: {value: NDC}
@@ -96,10 +108,21 @@ sources:
           Vocabulary only. OHDSI/MIMIC adds a fallback for rows without a mapped NDC, by drug name and strength
           (custom_mapping_csv/gcpt_drug_ndc.csv); its effect is measured with the custom mappings (Week 4 Task 4).
         gate:
+          enforce: false
+          why: >-
+            vocabulary-only projection: the reviewed label map (custom_mappings.yaml) maps most rows without an NDC
+            target; the build applies it and measures DRUG_EXPOSURE itself
           standard_concept_field: drug_concept_id
           standard_max_percent_zero: 5
           source_concept_field: drug_source_concept_id
           source_max_percent_zero: 10
+
+    routing:
+      tables: {Condition: condition_occurrence, Procedure: procedure_occurrence, Measurement: measurement,
+               Observation: observation, Drug: drug_exposure}
+      not_written:
+        Device: DEVICE_EXPOSURE is not built yet (D7)
+        Episode: EPISODE needs episode logic, not a code map (D7)
 
     # Content for the Type 2 diabetes use case, found through the standard targets and concept_ancestor.
     # Concepts are named by vocabulary and code; the evidence prints the concept id and name found.

@@ -1,0 +1,170 @@
+# Source-to-target mapping (STM): MIMIC-IV Demo 2.2 -> OMOP CDM 5.4 MEASUREMENT
+# Validated by scripts/validate_mapping_specs.py against the DDL, the staging schema and the vocabulary.
+spec: measurement
+source: mimic_iv_demo
+status: reviewed                    # draft -> reviewed -> implemented -> tested; gate: quality/reconcile.py
+version: 1.0.0
+review:
+  reviewed_by: mentor, under the project owner's delegation of 2026-12-03 ("all approvals granted", Week 4 plan)
+  reviewed_on: "2026-12-03"
+  approved_decisions: [EV-1, EV-2, EV-3, M-1, M-2, M-3, M-4, M-5, M-6]
+  basis: >-
+    Rules follow the OHDSI/MIMIC reference (etl/etl/lk_meas_labevents.sql, lk_meas_unit.sql, cdm_measurement.sql
+    @ d209ed37) except where a decision says otherwise. Lab items and units are mapped by the reviewed custom
+    mappings (docs/evidence/custom_mappings_mimic_iv_demo.md).
+target: {cdm_version: "5.4", schema: cdm_mimic, table: measurement}
+domain: Measurement
+grain: >-
+  one row per source row and standard target concept whose domain is Measurement, from labevents and (routed)
+  diagnoses_icd, procedures_icd and hcpcsevents; labevents rows whose item has no target stay here with
+  measurement_concept_id = 0
+source_tables:
+  labevents: [labevent_id, subject_id, hadm_id, itemid, charttime, value, valuenum, valueuom, ref_range_lower,
+              ref_range_upper]
+  diagnoses_icd: [subject_id, hadm_id, seq_num, icd_code, icd_version]
+  procedures_icd: [subject_id, hadm_id, seq_num, chartdate, icd_code, icd_version]
+  hcpcsevents: [subject_id, hadm_id, chartdate, hcpcs_cd, seq_num]
+  admissions: [subject_id, hadm_id, admittime, edregtime, dischtime]
+references:
+  - "OHDSI/MIMIC etl/etl/lk_meas_labevents.sql, lk_meas_unit.sql, cdm_measurement.sql @ d209ed37bcc533a69923dfd413fb15d53a6dad58"
+profiling: >-
+  Landing 2026-12-03 (counts only): labevents 107,727 rows; item in the custom map 102,572 rows (95.2%); 28,420
+  rows without hadm_id, of which 8,277 fall in one admission of the person, 58 in two and 20,085 in none;
+  valuenum NULL 12,481; value with a comparison operator 12; valueuom empty 14,381, exact UCUM code 50,434, custom
+  unit map 40,751, neither 2,161; ref ranges numeric where present. Lab item 51670 (Observation target) has 0 rows.
+
+fields:
+  measurement_id:
+    from: [labevents.labevent_id, diagnoses_icd.hadm_id, procedures_icd.hadm_id]
+    rule: ROW_NUMBER() OVER (ORDER BY source rank, key 1, key 2, key 3, measurement_concept_id) (decision EV-1)
+  person_id:
+    rule: "CAST(subject_id AS integer) of the source row"
+    from: [labevents.subject_id, diagnoses_icd.subject_id, procedures_icd.subject_id, hcpcsevents.subject_id]
+  measurement_concept_id:
+    from: [labevents.itemid, diagnoses_icd.icd_code, procedures_icd.icd_code, hcpcsevents.hcpcs_cd]
+    rule: >-
+      labevents: target of the custom map custom_maps.lab_item for CAST(itemid AS text) (decision M-1); billing codes:
+      standard_target as in their own spec; no target -> 0
+  measurement_date: {rule: "CAST(event_start AS date) (see derived)", from: [labevents.charttime, procedures_icd.chartdate, admissions.admittime, admissions.edregtime]}
+  measurement_datetime: {rule: "event_start (see derived)", from: [labevents.charttime, procedures_icd.chartdate, admissions.admittime, admissions.edregtime]}
+  measurement_time: {rule: "NULL"}
+  measurement_type_concept_id:
+    rule: lookup type_by_source on the source table (concepts.type_by_source)
+  operator_concept_id:
+    from: [labevents.value]
+    rule: lookup operator on labevents.value (prefix); a value without an operator -> NULL (decision M-3)
+  value_as_number: {rule: "labevents.valuenum (NULL for other sources)", from: [labevents.valuenum]}
+  value_as_concept_id: {rule: "NULL"}
+  unit_concept_id:
+    from: [labevents.valueuom]
+    rule: >-
+      labevents: valueuom empty -> NULL; else the valid standard UCUM concept whose concept_code = TRIM(valueuom);
+      else the target of custom_maps.unit; else 0 (decision M-4). Other sources: NULL
+  range_low: {rule: "labevents.ref_range_lower", from: [labevents.ref_range_lower]}
+  range_high: {rule: "labevents.ref_range_upper", from: [labevents.ref_range_upper]}
+  provider_id: {rule: "NULL"}
+  visit_occurrence_id:
+    rule: >-
+      CAST(hadm_id AS integer); labevents without hadm_id: the admission of the same person whose visit window
+      [LEAST(edregtime, admittime), dischtime] contains charttime, the earliest such visit; none -> NULL (decision M-2)
+    from: [labevents.hadm_id, labevents.charttime, admissions.hadm_id, admissions.subject_id, diagnoses_icd.hadm_id,
+           procedures_icd.hadm_id, hcpcsevents.hadm_id]
+  visit_detail_id: {rule: "NULL"}
+  measurement_source_value:
+    rule: "labevents: CAST(itemid AS text); billing codes: the code as recorded"
+    from: [labevents.itemid, diagnoses_icd.icd_code, procedures_icd.icd_code, hcpcsevents.hcpcs_cd]
+  measurement_source_concept_id:
+    rule: "labevents: 0 (a local item has no OMOP concept, decision M-5); billing codes: source_concept; not found -> 0"
+    from: [diagnoses_icd.icd_code, procedures_icd.icd_code, hcpcsevents.hcpcs_cd]
+  unit_source_value: {rule: "NULLIF(TRIM(labevents.valueuom), '')", from: [labevents.valueuom]}
+  unit_source_concept_id: {rule: "NULL"}
+  value_source_value: {rule: "labevents.value (the result as recorded)", from: [labevents.value]}
+  measurement_event_id: {rule: "NULL"}
+  meas_event_field_concept_id: {rule: "NULL"}
+
+derived:
+  event_start: >-
+    labevents: charttime (Silver rule LAB-1 quarantines rows without it). Routed billing codes: as in their own
+    spec (diagnoses: visit start; procedures_icd and hcpcsevents: chartdate at midnight).
+  ids: as in procedure_occurrence derived.ids (decision EV-1)
+
+custom_maps:                        # source_vocabulary_id in config/mappings/mimic_iv_demo/source_to_concept_map.csv
+  lab_item: mimiciv_meas_lab_loinc
+  unit: mimiciv_meas_unit
+
+concepts:
+  type_by_source:
+    labevents: {concept_id: 32856, domain: Type Concept, name_hint: Lab}
+    diagnoses_icd: {concept_id: 32821, domain: Type Concept, name_hint: EHR billing record}
+    procedures_icd: {concept_id: 32821, domain: Type Concept, name_hint: EHR billing record}
+    hcpcsevents: {concept_id: 32821, domain: Type Concept, name_hint: EHR billing record}
+
+lookups:
+  operator:
+    source: labevents.value
+    match: prefix                    # first match wins: two-character operators before one-character ones
+    values:
+      - {source_value: "<=", concept_id: 4171754, domain: Meas Value Operator, name_hint: "<="}
+      - {source_value: ">=", concept_id: 4171755, domain: Meas Value Operator, name_hint: ">="}
+      - {source_value: "<", concept_id: 4171756, domain: Meas Value Operator, name_hint: "<"}
+      - {source_value: ">", concept_id: 4172704, domain: Meas Value Operator, name_hint: ">"}
+      - {source_value: "=", concept_id: 4172703, domain: Meas Value Operator, name_hint: "="}
+    otherwise: 0                     # no operator: the transform writes NULL (decision M-3)
+
+decisions:
+  - id: EV-1
+    topic: IDs of event tables fed by several sources
+    choice: as in procedure_occurrence (source rank, three keys, concept_id; byte order for text)
+    why: repeatable IDs for unchanged inputs
+  - id: EV-2
+    topic: routing by domain
+    choice: the standard target's domain decides the table (Week 4 decision D6); labevents without a target stay here
+    why: OMOP CDM convention; the OHDSI/MIMIC reference routes lab items with an Observation target to OBSERVATION
+  - id: EV-3
+    topic: targets in domains without a table
+    choice: counted, not written (Week 4 decision D7)
+    why: see procedure_occurrence EV-3
+  - id: M-1
+    topic: lab item concepts
+    choice: >-
+      the OHDSI/MIMIC custom map gcpt_meas_lab_loinc_mod.csv (itemid -> LOINC), checked against this vocabulary
+      release and kept as SOURCE_TO_CONCEPT_MAP rows (Week 4 decisions D1, D6)
+    why: MIMIC-IV 2.2 d_labitems has no LOINC column; the OHDSI map is the community reference for these items
+  - id: M-2
+    topic: visit of a lab row without hadm_id
+    choice: the person's admission whose visit window contains charttime (earliest visit if two); else NULL
+    why: >-
+      same rule as the OHDSI reference (lk_meas_labevents_hadm_id); a lab drawn during a stay belongs to that visit,
+      the others are outpatient results without a visit in this ETL
+  - id: M-3
+    topic: comparison operators
+    choice: >-
+      operator from the value's first characters (<=, >=, <, >, =); value_as_number stays valuenum, the number MIMIC
+      parsed itself (12 rows have an operator and no valuenum; their text stays in value_source_value)
+    why: >-
+      the OHDSI reference parses a number out of the text with a regular expression; valuenum is the source's own
+      numeric value and needs no second parser
+  - id: M-4
+    topic: units
+    choice: exact UCUM code first, then the reviewed custom unit map; an empty unit gives NULL, an unmapped one 0
+    why: >-
+      same order as the OHDSI reference (lk_meas_unit); the custom map holds MIMIC spellings that are not UCUM codes
+      (e.g. mEq/L); the unit 'None' is excluded from the map by review (Week 4 decision D6)
+  - id: M-5
+    topic: measurement_source_concept_id for lab items
+    choice: 0
+    why: >-
+      the lab items are local codes; the project does not add 2-billion local concepts to the shared vocabulary
+      (Week 4 decision D1), so DataQualityDashboard sourceConceptRecordCompleteness on this field is expected to fail
+      and is explained in the Week 4 report
+  - id: M-6
+    topic: measurement_type_concept_id
+    choice: 32856 Lab for labevents; 32821 EHR billing record for routed billing codes
+    why: same as the OHDSI reference for labevents; billing codes keep the type of their source
+
+quality_checks:
+  - measurement_id unique; every person_id in person and every visit_occurrence_id in visit_occurrence
+  - every row lies within its person's observation period
+  - labevents rows = rows written to MEASUREMENT and OBSERVATION from labevents (one target per item)
+  - measurement_concept_id = 0 and unit_concept_id = 0 shares against the DataQualityDashboard v2.9.1 thresholds
+  - unit codes matching more than one valid standard UCUM concept = 0
