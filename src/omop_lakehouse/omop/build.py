@@ -7,8 +7,9 @@ Usage (Spark container):
 Steps: inputs (Silver tables with their lineage, the vocabulary snapshot) → transforms from the reviewed specs →
 gates on the new tables (DDL columns and types, NOT NULL, varchar lengths, primary keys, foreign keys inside the CDM,
 observation-period coverage, condition routing) → Parquet written under _staging, read back, swapped in →
-PostgreSQL: one TRUNCATE of every table of the CDM schema (one transaction; this ETL owns the schema), inserts in
-foreign-key order, row counts compared with the Parquet files. Evidence (counts only): docs/evidence/omop_<schema>.md.
+PostgreSQL, atomic: Spark writes shadow tables in <schema>_load, then one transaction empties the CDM schema (this
+ETL owns it) and copies them in, parents before children; row counts compared with the Parquet files.
+Evidence (counts only): docs/evidence/omop_<schema>.md.
 """
 
 from __future__ import annotations
@@ -176,24 +177,50 @@ def write_parquet(spark: SparkSession, schema: str, tables: dict[str, DataFrame]
     return written
 
 
+def load_schema(schema: str) -> str:
+    """The load area of a CDM schema: shadow tables that Spark writes before they are swapped in."""
+    return jdbc.check_identifier(f"{schema}_load")
+
+
+def count_rows(spark: SparkSession, schema: str) -> dict[str, int]:
+    return {name: int(jdbc.read_query(spark, f"SELECT count(*) AS n FROM {schema}.{name}").first()["n"])
+            for name in TABLES}
+
+
 def load_database(spark: SparkSession, schema: str, frames: dict[str, DataFrame]) -> dict[str, int]:
-    """Replace the CDM schema's content: TRUNCATE every table in one statement (no table is left referencing a
-    truncated one), then insert parents before children so the foreign keys hold, then count."""
+    """Replace the CDM schema's content atomically.
+
+    1. Spark writes every table into shadow tables in `<schema>_load` (created LIKE the CDM tables: same columns,
+       order, types and NOT NULL; no keys, no indexes). A failure here leaves the CDM schema untouched.
+    2. The shadow row counts must equal the Parquet row counts.
+    3. ONE PostgreSQL transaction empties every table of the CDM schema (one TRUNCATE, so no table is left
+       referencing a truncated one) and copies the shadow tables in, parents before children. The foreign keys
+       are checked on the way in; any error rolls the whole transaction back, so readers see the old content or
+       the new content, never a mix.
+    4. The shadow tables are dropped; the row counts of the CDM schema are returned."""
     jdbc.check_identifier(schema)
+    load = load_schema(schema)
     existing = sorted(r["table_name"] for r in jdbc.read_query(
         spark, "SELECT table_name FROM information_schema.tables "
                f"WHERE table_schema = '{schema}' AND table_type = 'BASE TABLE'").collect())
     missing = [t for t in TABLES if t not in existing]
     if missing:
         raise BuildError(f"tables missing in PostgreSQL {schema}: {missing} (apply_cdm_ddl.py --step tables)")
-    jdbc.execute(spark, ["TRUNCATE TABLE " + ", ".join(f"{schema}.{jdbc.check_identifier(t)}" for t in existing)])
+    jdbc.execute(spark, [f"CREATE SCHEMA IF NOT EXISTS {load}"]
+                 + [f"DROP TABLE IF EXISTS {load}.{t}" for t in TABLES]
+                 + [f"CREATE UNLOGGED TABLE {load}.{t} (LIKE {schema}.{t} INCLUDING DEFAULTS)" for t in TABLES])
     for name in TABLES:
-        df = frames[name]
-        if name == "visit_occurrence":   # a preceding visit is inserted before the visit that points at it
-            df = df.coalesce(1).sortWithinPartitions("person_id", "visit_start_datetime", "visit_occurrence_id")
-        jdbc.write_table(df, schema, name, truncate_first=False)
-    return {name: int(jdbc.read_query(spark, f"SELECT count(*) AS n FROM {schema}.{name}").first()["n"])
-            for name in TABLES}
+        jdbc.write_table(frames[name], load, name, truncate_first=False)
+    shadow = count_rows(spark, load)
+    expected = {name: frames[name].count() for name in TABLES}
+    if shadow != expected:
+        differ = {t: (shadow[t], expected[t]) for t in TABLES if shadow[t] != expected[t]}
+        raise BuildError(f"load schema {load} rows differ from Parquet {differ}; {schema} unchanged")
+    # SELECT * is safe: each shadow table was created LIKE its CDM table, so the column order is the same.
+    jdbc.execute(spark, ["TRUNCATE TABLE " + ", ".join(f"{schema}.{jdbc.check_identifier(t)}" for t in existing)]
+                 + [f"INSERT INTO {schema}.{t} SELECT * FROM {load}.{t}" for t in TABLES])
+    jdbc.execute(spark, [f"DROP TABLE IF EXISTS {load}.{t}" for t in TABLES])
+    return count_rows(spark, schema)
 
 
 def pct(part: int, whole: int) -> str:

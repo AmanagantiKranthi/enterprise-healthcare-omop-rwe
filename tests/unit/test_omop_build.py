@@ -1,6 +1,7 @@
 """OMOP build end to end on a temporary repository (Silver Parquet + vocabulary snapshot + the real specs and DDL):
-gates, staged publishing, lineage, reruns, and a gate failure that publishes nothing. The PostgreSQL load runs only
-when OMOP_TEST_PG=1 (a throwaway database given by the POSTGRES_* variables)."""
+gates, staged publishing, lineage, reruns, and a gate failure that publishes nothing. The PostgreSQL load (atomic
+swap; a foreign-key error rolls it back) runs only when OMOP_TEST_PG=1 (a throwaway database given by the POSTGRES_*
+variables)."""
 
 from __future__ import annotations
 
@@ -30,6 +31,16 @@ def run(spark, repo, **kwargs):
     schema, result, ctx = build.run_build(spark, "mimic_iv_demo", skip_database=True, run=ctx, **kwargs)
     ctx.finish()
     return schema, result, ctx
+
+
+# The two helpers below build SQL from a schema name made by the test (omop_it_<hex>) and from build.TABLES.
+def rows(spark, schema, table):
+    return sorted(map(tuple, jdbc.read_query(spark, f"SELECT * FROM {schema}.{table}").collect()))  # noqa: S608
+
+
+def table_count(spark, schema):
+    sql = f"SELECT count(*) AS n FROM information_schema.tables WHERE table_schema = '{schema}'"  # noqa: S608
+    return jdbc.read_query(spark, sql).first()["n"]
 
 
 def test_build_publishes_every_table_with_lineage(spark, repo):
@@ -79,7 +90,7 @@ def test_evidence_counts_only(spark, repo):
 
 
 @pytest.mark.skipif(os.environ.get("OMOP_TEST_PG") != "1", reason="needs a throwaway PostgreSQL (OMOP_TEST_PG=1)")
-def test_load_database_twice_with_foreign_keys(spark, repo):
+def test_load_database_is_atomic_with_foreign_keys(spark, repo):
     _, result, _ = run(spark, repo)
     assert result["status"] == "PASS"
     schema = f"omop_it_{uuid.uuid4().hex[:8]}"
@@ -96,5 +107,17 @@ def test_load_database_twice_with_foreign_keys(spark, repo):
         expected = {t: v["rows"] for t, v in result["written"].items()}
         assert build.load_database(spark, schema, frames) == expected
         assert build.load_database(spark, schema, frames) == expected     # TRUNCATE works with the FKs in place
+        assert table_count(spark, build.load_schema(schema)) == 0          # shadow tables dropped after the swap
+
+        # A load that breaks a foreign key (a condition for an unknown person) fails inside the swap transaction:
+        # the CDM schema keeps the previous content, row for row.
+        before = {t: rows(spark, schema, t) for t in build.TABLES}
+        orphan = frames["condition_occurrence"].limit(1).withColumn("condition_occurrence_id", F.lit(999_999)) \
+            .withColumn("person_id", F.lit(999_999)).withColumn("visit_occurrence_id", F.lit(None).cast("int"))
+        broken = {**frames, "condition_occurrence": frames["condition_occurrence"].unionByName(orphan)}
+        with pytest.raises(Exception, match="(?i)foreign key"):
+            build.load_database(spark, schema, broken)
+        after = {t: rows(spark, schema, t) for t in build.TABLES}
+        assert after == before
     finally:
-        jdbc.execute(spark, [f"DROP SCHEMA {schema} CASCADE"])
+        jdbc.execute(spark, [f"DROP SCHEMA {schema} CASCADE", f"DROP SCHEMA IF EXISTS {schema}_load CASCADE"])

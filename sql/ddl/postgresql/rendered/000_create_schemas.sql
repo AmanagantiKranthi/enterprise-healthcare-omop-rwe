@@ -5,6 +5,8 @@ CREATE SCHEMA IF NOT EXISTS vocab;
 COMMENT ON SCHEMA vocab IS '[OMOP CDM 5.4] Shared OHDSI Standardized Vocabularies (Athena), one release for all source CDMs';
 CREATE SCHEMA IF NOT EXISTS cdm_mimic;
 COMMENT ON SCHEMA cdm_mimic IS '[OMOP CDM 5.4] OMOP CDM 5.4 built by this project from raw MIMIC-IV Demo 2.2 (EHR)';
+CREATE SCHEMA IF NOT EXISTS cdm_mimic_load;
+COMMENT ON SCHEMA cdm_mimic_load IS 'Load area of the cdm_mimic ETL; shadow tables written by Spark, copied into cdm_mimic in one transaction, then dropped';
 CREATE SCHEMA IF NOT EXISTS cdm_synpuf;
 COMMENT ON SCHEMA cdm_synpuf IS '[OMOP CDM 5.4] OMOP CDM 5.4 built by this project from CMS DE-SynPUF (synthetic claims)';
 CREATE SCHEMA IF NOT EXISTS cdm_synthea;

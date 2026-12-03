@@ -39,6 +39,10 @@ schemas:
     table_set: clinical
     vocab_schema: vocab
 
+  cdm_mimic_load:
+    purpose: Load area of the cdm_mimic ETL; shadow tables written by Spark, copied into cdm_mimic in one transaction, then dropped
+    table_set: none
+
   cdm_synpuf:
     purpose: OMOP CDM 5.4 built by this project from CMS DE-SynPUF (synthetic claims)
     cdm_version: "5.4"

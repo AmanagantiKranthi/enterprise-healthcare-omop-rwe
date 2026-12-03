@@ -145,11 +145,15 @@ docker compose -f docker/compose.yaml --profile spark run --rm spark python3.11 
 | Foreign keys (`strict`) | 156/156 validated: every concept ID exists in `vocab.concept`, no orphan inside the CDM | same log |
 | Rebuild with the constraints in place | PASS; the five tables have the same fingerprints as the first load | run manifest `20261203T075525Z-fece99f2` |
 
-How a reload works with the foreign keys in place: PostgreSQL refuses `TRUNCATE` of a table that another
-table references, unless the referencing table is truncated in the same statement. The build therefore empties
-every table of the schema in ONE `TRUNCATE` (this ETL owns `cdm_mimic`), then inserts parents before children
-(`cdm_source`, `person`, `observation_period`, `visit_occurrence` sorted so that a preceding visit comes first,
-`condition_occurrence`). The CDM keys are deterministic and fit `integer` (see "Known issue" below: not a
+How a reload works with the foreign keys in place (atomic since Week 4): Spark writes every table into shadow
+tables in `cdm_mimic_load` (created `LIKE` the CDM tables: same columns, types and NOT NULL, no keys), and their row
+counts must equal the Parquet files. Then ONE transaction empties every table of `cdm_mimic` in one `TRUNCATE`
+(PostgreSQL refuses to truncate a referenced table unless the referencing table is truncated in the same statement;
+this ETL owns `cdm_mimic`) and copies the shadow tables in, parents before children (`cdm_source`, `person`,
+`observation_period`, `visit_occurrence`, `condition_occurrence`). The foreign keys are checked on the way in, and
+any error rolls the whole transaction back, so `cdm_mimic` shows the old content or the new content, never a mix.
+The shadow tables are dropped after the commit; after a failed load they stay in `cdm_mimic_load` for inspection
+until the next run replaces them. The CDM keys are deterministic and fit `integer` (see "Known issue" below: not a
 problem for this project's own ETL).
 
 ## Troubleshooting

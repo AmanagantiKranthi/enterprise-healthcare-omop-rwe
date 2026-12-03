@@ -21,3 +21,4 @@ Appended by `scripts/apply_cdm_ddl.py`. Times are UTC.
 | 2026-12-03T07:55:01+00:00 | primary_keys | cdm_mimic | ran | 23 | 0.29 | 23/23 objects present |
 | 2026-12-03T07:55:09+00:00 | indices | cdm_mimic | ran | 71 | 0.81 | 49/49 objects present |
 | 2026-12-03T07:55:15+00:00 | foreign_keys | cdm_mimic | ran | 156 | 0.25 | 156/156 objects present |
+| 2026-12-03T11:16:59+00:00 | schemas | all | ran | 20 | 0.12 | 10 schemas present |

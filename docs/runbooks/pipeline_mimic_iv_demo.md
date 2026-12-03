@@ -58,6 +58,6 @@ so run them after step 4 (and step 5 on a first load).
 | Silver FAIL: quarantine rate above 1% | source rows break the schema contract or a rule | read the reasons in `data/quarantine/…/_reasons`; fix the rule or the source, never the gate |
 | OMOP build FAIL on a gate | the output would break the CDM contract; nothing was published | the evidence file names the gate and the table |
 | `TRUNCATE` refused during a reload | foreign keys are in place | the build truncates every `cdm_mimic` table in one statement; do not truncate tables by hand |
-| OMOP build fails during the PostgreSQL load | the load is not atomic: the `TRUNCATE` is already committed | `cdm_mimic` is partly filled; the Parquet copy is intact. Fix the cause and run step 4 again |
+| OMOP build fails during the PostgreSQL load | e.g. a foreign-key or NOT NULL error | `cdm_mimic` is unchanged (the swap is one transaction, rolled back); the rejected rows stay in the shadow tables in `cdm_mimic_load` for inspection. Fix the cause and run step 4 again |
 | DQD: `relation results.cohort does not exist` | DQD 2.9.1 looks for COHORT in `cohortDatabaseSchema` | `run_dqd.R` passes `cohortDatabaseSchema = cdm` |
 | `errorReportSql.txt` appears in the repository root | a script ran outside its output folder | the R scripts work inside `data/quality/<cdm>/…`; the file name is git-ignored |
