@@ -1,0 +1,103 @@
+# Silver layer: Bronze text → typed, validated, de-duplicated rows. Read by src/omop_lakehouse/silver/build.py.
+#
+# Input: the latest batch of each table in data/bronze/<source>/_ledger.jsonl (MIMIC-IV is delivered as full
+# files, so the latest batch is the complete current snapshot). Silver is rebuilt from it on every run.
+#
+# Per table:
+# - columns: the schema contract. Every Bronze data column must be declared and every declared column must exist;
+#   a new or missing column fails the table (schema evolution is a deliberate change here, not a silent one).
+#   Types: string, smallint, int, bigint, double, date, timestamp. Values are parsed strictly (try_cast /
+#   try_to_timestamp with the formats below); a value that does not parse is never turned into NULL silently.
+# - required: columns that must not be NULL (NOT NULL and primary-key columns of the source DDL).
+# - key: the source primary key. Identical copies of a row → "exact_duplicate" (first copy kept); different rows
+#   with the same key → "key_conflict" (all of them, Silver cannot choose).
+# - references: foreign keys to tables listed earlier in this file (checked against their new Silver rows).
+# - rules: SQL checks on the typed columns. A check that is NULL passes (presence is checked by `required`).
+#   severity quarantine: the row goes to data/quarantine/ with the rule id; warn: the row stays, counted.
+#
+# Every Bronze row ends in Silver or in quarantine, never both, never neither: silver + quarantine = bronze is
+# verified on the files written. Quarantine holds the text as received plus the reasons; replay = fix the source
+# or the rule, then run Silver again (it re-reads Bronze).
+#
+# Types, NOT NULL columns, primary keys and foreign keys follow MIT-LCP/mimic-code
+# mimic-iv/buildmimic/postgres/create.sql and constraint.sql @ e3e0310d9ad49dfba7947f630a55e4c7fdfa68f2.
+# Scope: the three tables read by the reviewed OMOP specs (config/mappings/mimic_iv_demo/); other tables are added
+# with their specs.
+
+sources:
+  mimic_iv_demo:
+    timestamp_format: "yyyy-MM-dd HH:mm:ss"
+    date_format: "yyyy-MM-dd"
+    max_quarantine_rate: 0.01          # above this share of a table's rows, the new Silver is not published
+    tables:
+      patients:
+        columns:
+          subject_id: int
+          gender: string
+          anchor_age: smallint
+          anchor_year: smallint
+          anchor_year_group: string
+          dod: date
+        required: [subject_id, gender, anchor_year, anchor_year_group]
+        key: [subject_id]
+        rules:
+          - {id: PAT-W1, severity: warn, check: "anchor_age BETWEEN 0 AND 120",
+             note: "plausible age (MIMIC-IV caps anchor_age at 91)"}
+
+      admissions:
+        columns:
+          subject_id: int
+          hadm_id: int
+          admittime: timestamp
+          dischtime: timestamp
+          deathtime: timestamp
+          admission_type: string
+          admit_provider_id: string
+          admission_location: string
+          discharge_location: string
+          insurance: string
+          language: string
+          marital_status: string
+          race: string
+          edregtime: timestamp
+          edouttime: timestamp
+          hospital_expire_flag: smallint
+        required: [subject_id, hadm_id, admittime, admission_type]
+        key: [hadm_id]
+        references:
+          - {columns: [subject_id], table: patients}
+        rules:
+          - {id: ADM-1, severity: quarantine, check: "dischtime >= admittime",
+             note: "a stay cannot end before it starts (OMOP visit_end_date >= visit_start_date)"}
+          - {id: ADM-W1, severity: warn, check: "dischtime IS NOT NULL",
+             note: "OMOP visit_end_date is required; the source DDL allows NULL"}
+          - {id: ADM-W2, severity: warn, check: "deathtime >= admittime", note: "death before admission"}
+          - {id: ADM-W3, severity: warn, check: "edouttime >= edregtime", note: "ED stay ends before it starts"}
+          - {id: ADM-W4, severity: warn, check: "edregtime <= admittime",
+             note: "ED registration after admission (visit start uses the earlier of the two)"}
+
+      diagnoses_icd:
+        columns:
+          subject_id: int
+          hadm_id: int
+          seq_num: int
+          icd_code: string
+          icd_version: smallint
+        required: [subject_id, hadm_id, seq_num, icd_code, icd_version]
+        key: [hadm_id, seq_num, icd_code, icd_version]
+        references:
+          - {columns: [subject_id], table: patients}
+          - {columns: [hadm_id], table: admissions}
+          - {columns: [hadm_id, subject_id], table: admissions}    # the diagnosis belongs to that patient's stay
+        rules:
+          - {id: DX-1, severity: quarantine, check: "icd_version IN (9, 10)",
+             note: "the condition spec maps ICD-9-CM and ICD-10-CM only"}
+          - {id: DX-W1, severity: warn, check: "seq_num >= 1", note: "seq_num is a priority starting at 1"}
+
+# Vocabulary snapshot (src/omop_lakehouse/silver/vocab_snapshot.py): the part of the OHDSI vocabulary the condition
+# transform needs, read once from PostgreSQL and kept as Parquet next to Silver, so OMOP transforms read files only
+# (the same pattern on AWS: vocabulary in S3, no database call from Glue). Stays local (git-ignored).
+vocabulary:
+  schema: vocab
+  source_vocabularies: [ICD9CM, ICD10CM]
+  relationship: Maps to

@@ -1,0 +1,112 @@
+"""Vocabulary snapshot against small in-memory vocabulary tables (Spark global temp views stand in for PostgreSQL):
+selection of source concepts and 'Maps to' rows, count check, skip on the same release, summary statistics."""
+
+from __future__ import annotations
+
+import json
+from datetime import date
+
+import pytest
+
+from omop_lakehouse.common.runlog import RunContext
+from omop_lakehouse.silver import vocab_snapshot
+
+CONFIG = """
+sources: {}
+vocabulary: {schema: global_temp, source_vocabularies: [ICD9CM, ICD10CM], relationship: Maps to}
+"""
+START, END = date(2000, 1, 1), date(2099, 12, 31)
+CONCEPTS = [  # concept_id, domain, vocabulary, standard, code, invalid_reason
+    (100, "Condition", "ICD10CM", None, "A00", None),
+    (101, "Observation", "ICD10CM", None, "Z99", None),
+    (102, "Condition", "ICD9CM", None, "001", "D"),
+    (103, "Condition", "ICD9CM", None, "002", None),
+    (104, "Condition", "ICD9CM", None, "003", "U"),
+    (200, "Measurement", "LOINC", "S", "1-8", None),
+    (900, "Condition", "SNOMED", "S", "1", None),
+    (901, "Observation", "SNOMED", "S", "2", None),
+    (902, "Condition", "SNOMED", None, "3", None),
+]
+RELATIONSHIPS = [(100, 900, "Maps to", None), (101, 901, "Maps to", None), (102, 900, "Maps to", "D"),
+                 (103, 902, "Maps to", None), (104, 900, "Maps to", None), (200, 900, "Maps to", None),
+                 (100, 900, "Is a", None)]
+
+
+def views(spark, vocabularies):
+    concept = [(i, f"name {i}", d, v, "class", s, c, START, END, r) for i, d, v, s, c, r in CONCEPTS]
+    spark.createDataFrame(concept, "concept_id int, concept_name string, domain_id string, vocabulary_id string, "
+                          "concept_class_id string, standard_concept string, concept_code string, "
+                          "valid_start_date date, valid_end_date date, invalid_reason string"
+                          ).createOrReplaceGlobalTempView("concept")
+    spark.createDataFrame([(a, b, rel, START, END, r) for a, b, rel, r in RELATIONSHIPS],
+                          "concept_id_1 int, concept_id_2 int, relationship_id string, valid_start_date date, "
+                          "valid_end_date date, invalid_reason string").createOrReplaceGlobalTempView(
+                              "concept_relationship")
+    spark.createDataFrame(vocabularies, "vocabulary_id string, vocabulary_version string"
+                          ).createOrReplaceGlobalTempView("vocabulary")
+
+
+@pytest.fixture
+def repo(spark, tmp_path, monkeypatch):
+    monkeypatch.setenv("OMOP_REPO_ROOT", str(tmp_path))
+    (tmp_path / "config" / "lakehouse").mkdir(parents=True)
+    (tmp_path / "config" / "lakehouse" / "silver.yaml").write_text(CONFIG, encoding="utf-8")
+    views(spark, [("None", "v5.0 TEST"), ("ICD9CM", "ICD9 test"), ("ICD10CM", "ICD10 test")])
+    return tmp_path
+
+
+def snapshot(spark, repo, **kwargs):
+    ctx = RunContext("vocab_snapshot", log_dir=repo / "data" / "_runs")
+    result, ctx = vocab_snapshot.run_snapshot(spark, spark.sql, run=ctx, **kwargs)
+    ctx.finish()
+    return result, ctx
+
+
+def test_snapshot_selects_source_concepts_and_their_maps_to(spark, repo):
+    result, _ = snapshot(spark, repo)
+    assert result["status"] == "written"
+    assert result["rows"] == {"concept_source": {"database": 5, "files": 5}, "maps_to": {"database": 5, "files": 5}}
+    out = repo / "data" / "silver" / "vocab"
+    ids = sorted(r["concept_id"] for r in spark.read.parquet(str(out / "concept_source")).collect())
+    assert ids == [100, 101, 102, 103, 104]
+    pairs = sorted((r["concept_id_1"], r["concept_id_2"], r["target_domain_id"], r["target_standard_concept"])
+                   for r in spark.read.parquet(str(out / "maps_to")).collect())
+    assert pairs == [(100, 900, "Condition", "S"), (101, 901, "Observation", "S"), (102, 900, "Condition", "S"),
+                     (103, 902, "Condition", None), (104, 900, "Condition", "S")]
+    assert result["vocabularies"] == {
+        "ICD10CM": {"concepts": 2, "valid": 2, "valid_mapped": 2, "invalid_mapped": 0},
+        "ICD9CM": {"concepts": 3, "valid": 1, "valid_mapped": 0, "invalid_mapped": 1}}
+    assert result["target_domains"] == {"ICD10CM|Condition": 1, "ICD10CM|Observation": 1, "ICD9CM|Condition": 1}
+    saved = json.loads((out / "_snapshot.json").read_text(encoding="utf-8"))
+    assert saved["versions"]["None"] == "v5.0 TEST" and saved["rows"] == result["rows"]
+
+
+def test_same_release_is_skipped_and_force_writes_again(spark, repo):
+    first, _ = snapshot(spark, repo)
+    again, _ = snapshot(spark, repo)
+    assert again["status"] == "skipped" and again["run_id"] == first["run_id"]
+    assert again["vocabularies"] == first["vocabularies"]
+    forced, ctx = snapshot(spark, repo, force=True)
+    assert forced["status"] == "written" and forced["run_id"] == ctx.run_id != first["run_id"]
+    assert [p.name for p in (repo / "data" / "silver").iterdir()] == ["vocab"]
+
+
+def test_new_release_is_written(spark, repo):
+    first, _ = snapshot(spark, repo)
+    views(spark, [("None", "v5.0 NEXT"), ("ICD9CM", "ICD9 test"), ("ICD10CM", "ICD10 test")])
+    second, _ = snapshot(spark, repo)
+    assert second["status"] == "written" and second["versions"]["None"] == "v5.0 NEXT"
+
+
+def test_missing_vocabulary_row_fails_without_writing(spark, repo):
+    views(spark, [("None", "v5.0 TEST"), ("ICD9CM", "ICD9 test")])
+    with pytest.raises(vocab_snapshot.SnapshotError, match="ICD10CM"):
+        snapshot(spark, repo)
+    assert not (repo / "data" / "silver" / "vocab").exists()
+
+
+def test_evidence_has_aggregates_only(spark, repo):
+    result, ctx = snapshot(spark, repo)
+    text = vocab_snapshot.write_evidence(result, ctx).read_text(encoding="utf-8")
+    assert "| concept_source | 5 | 5 | ok |" in text and "v5.0 TEST" in text
+    assert "name 100" not in text and "A00" not in text

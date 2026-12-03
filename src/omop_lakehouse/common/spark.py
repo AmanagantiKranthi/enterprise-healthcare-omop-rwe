@@ -11,6 +11,8 @@ from pyspark.sql import SparkSession
 # - ANSI mode: an invalid cast fails the job instead of silently becoming NULL.
 # - Parquet timestamps as INT64 microseconds (readable by Redshift and Athena); INT96 is legacy.
 # - Dynamic partition overwrite: rewriting one partition never deletes the others (idempotent reruns).
+# - Datetime parsing with the Spark 3 parser only (CORRECTED): with the default (EXCEPTION) even try_to_timestamp
+#   raises on text such as '2150-1-1' instead of returning NULL, so Silver could not quarantine the row.
 BASE_CONF = {
     "spark.sql.session.timeZone": "UTC",
     "spark.driver.extraJavaOptions": "-Duser.timezone=UTC",
@@ -18,6 +20,7 @@ BASE_CONF = {
     "spark.sql.ansi.enabled": "true",
     "spark.sql.parquet.outputTimestampType": "TIMESTAMP_MICROS",
     "spark.sql.sources.partitionOverwriteMode": "dynamic",
+    "spark.sql.legacy.timeParserPolicy": "CORRECTED",
     "spark.sql.shuffle.partitions": "8",
     "spark.ui.enabled": "false",
 }

@@ -34,6 +34,13 @@ def read_table(spark: SparkSession, schema: str, table: str) -> DataFrame:
     return spark.read.jdbc(url, f"{check_identifier(schema)}.{check_identifier(table)}", properties=props)
 
 
+def read_query(spark: SparkSession, sql: str, *, fetchsize: int = 10000) -> DataFrame:
+    """Rows of one SELECT run by PostgreSQL (the filter is pushed to the database, not applied in Spark)."""
+    url, props = connection()
+    return (spark.read.format("jdbc").option("url", url).option("query", sql)
+            .option("fetchsize", str(fetchsize)).options(**props).load())
+
+
 def write_table(df: DataFrame, schema: str, table: str, *, truncate_first: bool, batchsize: int = 10000) -> None:
     """Append into an existing table (the official DDL defines it). `truncate_first` empties it in the same call:
     Spark issues TRUNCATE, then inserts; the table definition is never dropped or re-created by Spark."""

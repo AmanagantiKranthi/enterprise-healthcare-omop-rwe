@@ -19,6 +19,11 @@ def test_ansi_cast_fails_loudly(spark):
         spark.sql("SELECT CAST('not a number' AS INT)").collect()
 
 
+def test_bad_datetime_text_gives_null_not_an_error(spark):
+    row = spark.sql("SELECT try_to_timestamp('2150-1-1 10:00:00', 'yyyy-MM-dd HH:mm:ss') AS t").collect()[0]
+    assert row["t"] is None
+
+
 def test_timestamps_stay_utc(spark):
     row = spark.sql("SELECT CAST(TIMESTAMP '2150-01-01 23:30:00' AS DATE) AS d").collect()[0]
     assert str(row["d"]) == "2150-01-01"
