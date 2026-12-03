@@ -1,0 +1,29 @@
+# Bronze layer: raw files → Parquet, read by src/omop_lakehouse/ingestion/bronze.py.
+#
+# - Every source column is kept as text exactly as received (no type inference); typing happens in Silver.
+#   Column names are lower-cased (MIMIC-IV Demo 2.2 icu/procedureevents has ORIGINALAMOUNT and ORIGINALRATE);
+#   the renamed columns are recorded in the ledger and the evidence. Any other unusable name fails the file.
+# - Ingestion columns are added: _source_file, _source_sha256, _ingested_at (UTC) and the partition _run_id.
+# - A file is ingested once per SHA-256, recorded in data/bronze/<source>/_ledger.jsonl. Re-running is a no-op;
+#   a file whose content changed (new SHA-256) becomes a new batch (new _run_id partition) — file-level change
+#   capture for sources that are re-delivered as full files.
+# - Chain of custody: the file's SHA-256 must equal the download manifest, and the rows written must equal the
+#   row count recorded by scripts/validate_sources.py (Week 1). A failed batch is removed and not put in the ledger.
+
+sources:
+  mimic_iv_demo:
+    landing: data/landing/mimic_iv_demo
+    manifest: data/landing/_manifests/mimic_iv_demo.json
+    rowcounts: data/landing/_manifests/mimic_iv_demo.rowcounts.json
+    csv:                       # RFC 4180: "" escapes a quote; quoted fields may hold commas and line breaks
+      header: true
+      multiLine: true
+      quote: '"'
+      escape: '"'
+      encoding: UTF-8
+      mode: FAILFAST           # a malformed record stops the batch instead of becoming NULLs
+    files:
+      - glob: hosp/*.csv.gz
+        table: "{stem}"
+      - glob: icu/*.csv.gz
+        table: "{stem}"

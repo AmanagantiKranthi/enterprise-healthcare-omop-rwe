@@ -7,7 +7,7 @@ import re
 
 import pytest
 
-from omop_lakehouse.common.runlog import RunContext, git_commit, new_run_id
+from omop_lakehouse.common.runlog import RunContext, code_sha256, git_commit, new_run_id
 
 SHA = "9806b87480bd000a6399fdf6457201e81cff2fc0"
 
@@ -50,3 +50,20 @@ def test_manifest_and_log(tmp_path):
     lines = [json.loads(line) for line in (tmp_path / f"{run.run_id}.log").read_text().splitlines()]
     assert all(line["run_id"] == run.run_id for line in lines)
     assert {"step started", "step failed", "run finished"} <= {line["msg"] for line in lines}
+
+
+def test_code_sha256_tracks_package_content(tmp_path):
+    package = tmp_path / "src" / "omop_lakehouse"
+    package.mkdir(parents=True)
+    (package / "a.py").write_bytes(b"x = 1\n")
+    first = code_sha256(tmp_path)
+    (package / "a.py").write_bytes(b"x = 1\r\n")
+    assert code_sha256(tmp_path) == first, "line endings must not change the hash"
+    (package / "a.py").write_bytes(b"x = 2\n")
+    assert code_sha256(tmp_path) != first
+
+
+def test_manifest_records_code_hash(tmp_path):
+    run = RunContext("unit", log_dir=tmp_path)
+    manifest = json.loads(run.finish().read_text())
+    assert re.fullmatch(r"[0-9a-f]{64}", manifest["code_sha256"])

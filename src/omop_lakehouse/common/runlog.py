@@ -8,6 +8,7 @@ written separately by each job and holds counts only.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import secrets
@@ -51,6 +52,17 @@ def git_commit(root: Path | None = None) -> str | None:
     return None
 
 
+def code_sha256(root: Path | None = None) -> str:
+    """SHA-256 over the pipeline package (path + content of every .py file, line endings normalised): identifies
+    the exact code of a run even when it is not committed yet."""
+    package = (root or repo_root()) / "src" / "omop_lakehouse"
+    digest = hashlib.sha256()
+    for path in sorted(package.rglob("*.py")):
+        digest.update(path.relative_to(package).as_posix().encode("utf-8") + b"\0")
+        digest.update(path.read_bytes().replace(b"\r\n", b"\n") + b"\0")
+    return digest.hexdigest()
+
+
 class JsonFormatter(logging.Formatter):
     def __init__(self, run_id: str):
         super().__init__()
@@ -71,6 +83,7 @@ class RunContext:
     run_id: str = field(default_factory=new_run_id)
     started_at: str = field(default_factory=utc_now)
     git_commit: str | None = field(default_factory=git_commit)
+    code_sha256: str = field(default_factory=code_sha256)
     steps: list[dict[str, Any]] = field(default_factory=list)
     status: str = "running"
     log_dir: Path | None = None
@@ -82,8 +95,10 @@ class RunContext:
         self.logger.setLevel(logging.INFO)
         self.logger.propagate = False
         formatter = JsonFormatter(self.run_id)
-        for handler in (logging.StreamHandler(sys.stdout),
-                        logging.FileHandler(self.log_dir / f"{self.run_id}.log", encoding="utf-8")):
+        console = logging.StreamHandler(sys.stdout)
+        console.setLevel(logging.WARNING)          # the console shows problems; the file keeps every record
+        logfile = logging.FileHandler(self.log_dir / f"{self.run_id}.log", encoding="utf-8")
+        for handler in (console, logfile):
             handler.setFormatter(formatter)
             self.logger.addHandler(handler)
 
@@ -115,7 +130,7 @@ class RunContext:
     def manifest(self) -> dict[str, Any]:
         return {"pipeline": self.pipeline, "run_id": self.run_id, "status": self.status,
                 "started_at": self.started_at, "ended_at": utc_now(), "git_commit": self.git_commit,
-                "steps": self.steps}
+                "code_sha256": self.code_sha256, "steps": self.steps}
 
     def finish(self, status: str = "succeeded") -> Path:
         self.status = status
