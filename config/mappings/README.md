@@ -13,7 +13,7 @@ contract the ETL (Week 3, PySpark) implements and the tests check. Specs are val
 | `source_tables` | Every staging table and field the spec reads (checked against the database) |
 | `references` | Official sources the rules follow, pinned to a commit |
 | `profiling` | Facts from WhiteRabbit and the vocabulary that shaped the rules |
-| `fields` | One entry per target column (all columns, checked against the DDL): `rule`, optional `note`, `concept` |
+| `fields` | One entry per target column (all columns, checked against the DDL): `rule`, `from` (column-level lineage: the source fields the value is derived from), optional `note`, `concept` |
 | `derived` | Named intermediate values used by several rules |
 | `concepts` | Named standard concepts used by rules |
 | `lookups` | Source value → concept tables: `source`, `match` (`equals` or `prefix`), `values`, `unmapped_to_zero`, `otherwise`, `default`, `reference_candidates` |

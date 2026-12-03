@@ -3,7 +3,7 @@
 spec: person
 source: mimic_iv_demo
 status: draft                       # draft -> reviewed -> implemented (Week 3) -> tested
-version: 0.1.0
+version: 0.2.0
 target: {cdm_version: "5.4", schema: cdm_mimic, table: person}
 grain: one row per src_mimic.patients.subject_id
 source_tables:
@@ -16,29 +16,34 @@ profiling: "WhiteRabbit 2026-12-03: patients 100 rows, subject_id 100 distinct, 
 
 fields:
   person_id:
+    from: [patients.subject_id]
     rule: CAST(patients.subject_id AS integer)
     note: "Deterministic (decision P-1). subject_id is an 8-digit integer and fits OMOP integer."
   gender_concept_id:
+    from: [patients.gender]
     rule: lookup gender on patients.gender; unmapped -> 0
   year_of_birth:
+    from: [patients.anchor_year, patients.anchor_age]
     rule: CAST(patients.anchor_year AS integer) - CAST(patients.anchor_age AS integer)
     note: "MIMIC shifts dates into the future and caps anchor_age for patients over 89 (decision P-2)."
   month_of_birth: {rule: "NULL (not in source)"}
   day_of_birth: {rule: "NULL (not in source)"}
   birth_datetime: {rule: "NULL (not in source)"}
   race_concept_id:
+    from: [admissions.race]
     rule: lookup race on first_admission_race; unmapped or Hispanic-only -> 0
   ethnicity_concept_id:
+    from: [admissions.race]
     rule: lookup ethnicity on first_admission_race; unmapped -> 0
   location_id: {rule: "NULL"}
   provider_id: {rule: "NULL"}
   care_site_id: {rule: "NULL"}
-  person_source_value: {rule: patients.subject_id}
-  gender_source_value: {rule: patients.gender}
+  person_source_value: {rule: patients.subject_id, from: [patients.subject_id]}
+  gender_source_value: {rule: patients.gender, from: [patients.gender]}
   gender_source_concept_id: {rule: "0 (no source vocabulary for gender codes)"}
-  race_source_value: {rule: first_admission_race}
+  race_source_value: {rule: first_admission_race, from: [admissions.race]}
   race_source_concept_id: {rule: "0"}
-  ethnicity_source_value: {rule: first_admission_race}
+  ethnicity_source_value: {rule: first_admission_race, from: [admissions.race]}
   ethnicity_source_concept_id: {rule: "0"}
 
 derived:

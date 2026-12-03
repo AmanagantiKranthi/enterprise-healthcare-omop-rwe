@@ -2,7 +2,7 @@
 spec: visit_occurrence
 source: mimic_iv_demo
 status: draft
-version: 0.1.0
+version: 0.2.0
 target: {cdm_version: "5.4", schema: cdm_mimic, table: visit_occurrence}
 grain: one row per src_mimic.admissions.hadm_id (hospital admission)
 source_tables:
@@ -20,29 +20,34 @@ scope_note: >-
 
 fields:
   visit_occurrence_id:
+    from: [admissions.hadm_id]
     rule: CAST(admissions.hadm_id AS integer)
     note: "Deterministic (decision V-1). hadm_id is an 8-digit integer."
-  person_id: {rule: "CAST(admissions.subject_id AS integer) (= person.person_id)"}
+  person_id: {rule: "CAST(admissions.subject_id AS integer) (= person.person_id)", from: [admissions.subject_id]}
   visit_concept_id:
+    from: [admissions.edregtime]
     rule: visit_class (see derived); unmapped -> 0
-  visit_start_date: {rule: CAST(visit_start AS date)}
-  visit_start_datetime: {rule: visit_start}
-  visit_end_date: {rule: CAST(admissions.dischtime AS date)}
-  visit_end_datetime: {rule: CAST(admissions.dischtime AS timestamp)}
+  visit_start_date: {rule: CAST(visit_start AS date), from: [admissions.admittime, admissions.edregtime]}
+  visit_start_datetime: {rule: visit_start, from: [admissions.admittime, admissions.edregtime]}
+  visit_end_date: {rule: CAST(admissions.dischtime AS date), from: [admissions.dischtime]}
+  visit_end_datetime: {rule: CAST(admissions.dischtime AS timestamp), from: [admissions.dischtime]}
   visit_type_concept_id:
     rule: constant
     concept: {concept_id: 32817, domain: Type Concept, name_hint: EHR}
   provider_id: {rule: "NULL (provider table not built yet; admissions.admit_provider_id kept for later)"}
   care_site_id: {rule: "NULL (care_site not built yet)"}
-  visit_source_value: {rule: admissions.admission_type}
+  visit_source_value: {rule: admissions.admission_type, from: [admissions.admission_type]}
   visit_source_concept_id: {rule: "0 (no source vocabulary for MIMIC admission types)"}
   admitted_from_concept_id:
+    from: [admissions.admission_location]
     rule: lookup admitted_from on admissions.admission_location; NULL if source NULL; unmapped -> 0
-  admitted_from_source_value: {rule: admissions.admission_location}
+  admitted_from_source_value: {rule: admissions.admission_location, from: [admissions.admission_location]}
   discharged_to_concept_id:
+    from: [admissions.discharge_location]
     rule: lookup discharged_to on admissions.discharge_location; NULL if source NULL; unmapped -> 0
-  discharged_to_source_value: {rule: admissions.discharge_location}
+  discharged_to_source_value: {rule: admissions.discharge_location, from: [admissions.discharge_location]}
   preceding_visit_occurrence_id:
+    from: [admissions.hadm_id]
     rule: LAG(visit_occurrence_id) OVER (PARTITION BY person_id ORDER BY visit_start_datetime, visit_occurrence_id)
 
 derived:

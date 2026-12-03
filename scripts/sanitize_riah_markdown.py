@@ -1,7 +1,7 @@
 """Remove data values from a Rabbit-in-a-Hat Markdown export before it is committed.
 
 Usage (repository root):
-    .\\.venv\\Scripts\\python.exe scripts\\sanitize_riah_markdown.py mappings\\rabbitinahat\\mimic_iv_demo_md
+    .\\.venv\\Scripts\\python.exe scripts\\sanitize_riah_markdown.py mappings\\rabbit_in_a_hat\\mimic_iv_demo_md
 
 Rabbit-in-a-Hat's "Generate > ETL Document > Markdown Documents" writes the mapping design (tables, field
 arrows, logic and comments, diagrams) plus an appendix with each source field's most frequent value. Those

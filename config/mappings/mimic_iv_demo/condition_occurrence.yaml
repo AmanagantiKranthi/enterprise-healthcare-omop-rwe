@@ -2,7 +2,7 @@
 spec: condition_occurrence
 source: mimic_iv_demo
 status: draft
-version: 0.1.0
+version: 0.2.0
 target: {cdm_version: "5.4", schema: cdm_mimic, table: condition_occurrence}
 grain: >-
   one row per diagnoses_icd row and standard target concept whose domain is Condition (an ICD code can map
@@ -18,29 +18,31 @@ profiling: >-
 
 fields:
   condition_occurrence_id:
+    from: [diagnoses_icd.hadm_id, diagnoses_icd.seq_num]
     rule: >-
       ROW_NUMBER() OVER (ORDER BY hadm_id, seq_num, icd_version, icd_code, condition_concept_id)
     note: "Deterministic for unchanged source data (decision C-1)."
-  person_id: {rule: "CAST(diagnoses_icd.subject_id AS integer)"}
+  person_id: {rule: "CAST(diagnoses_icd.subject_id AS integer)", from: [diagnoses_icd.subject_id]}
   condition_concept_id:
+    from: [diagnoses_icd.icd_code, diagnoses_icd.icd_version]
     rule: standard_target (see derived); no mapping -> 0
-  condition_start_date: {rule: CAST(visit_start AS date)}
-  condition_start_datetime: {rule: visit_start}
-  condition_end_date: {rule: CAST(admissions.dischtime AS date)}
-  condition_end_datetime: {rule: CAST(admissions.dischtime AS timestamp)}
+  condition_start_date: {rule: CAST(visit_start AS date), from: [admissions.admittime, admissions.edregtime]}
+  condition_start_datetime: {rule: visit_start, from: [admissions.admittime, admissions.edregtime]}
+  condition_end_date: {rule: CAST(admissions.dischtime AS date), from: [admissions.dischtime]}
+  condition_end_datetime: {rule: CAST(admissions.dischtime AS timestamp), from: [admissions.dischtime]}
   condition_type_concept_id:
     rule: constant
     concept: {concept_id: 32821, domain: Type Concept, name_hint: EHR billing record}
   condition_status_concept_id:
+    from: [diagnoses_icd.seq_num]
     rule: lookup condition_status on diagnoses_icd.seq_num (decision C-3)
   stop_reason: {rule: "NULL"}
   provider_id: {rule: "NULL"}
-  visit_occurrence_id: {rule: "CAST(diagnoses_icd.hadm_id AS integer) (= visit_occurrence_id)"}
+  visit_occurrence_id: {rule: "CAST(diagnoses_icd.hadm_id AS integer) (= visit_occurrence_id)", from: [diagnoses_icd.hadm_id]}
   visit_detail_id: {rule: "NULL"}
-  condition_source_value: {rule: diagnoses_icd.icd_code}
-  condition_source_concept_id: {rule: source_concept (see derived); not found -> 0}
-  condition_status_source_value: {rule: diagnoses_icd.seq_num}
-
+  condition_source_value: {rule: diagnoses_icd.icd_code, from: [diagnoses_icd.icd_code]}
+  condition_source_concept_id: {rule: source_concept (see derived); not found -> 0, from: [diagnoses_icd.icd_code, diagnoses_icd.icd_version]}
+  condition_status_source_value: {rule: diagnoses_icd.seq_num, from: [diagnoses_icd.seq_num]}
 derived:
   visit_start: >-
     LEAST(edregtime, admittime) of the admission (join admissions on hadm_id), so every diagnosis starts with its

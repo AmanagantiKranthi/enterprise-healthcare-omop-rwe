@@ -28,22 +28,34 @@ Evidence: `docs/evidence/staging_src_mimic.md`, `docs/evidence/staging_src_cms.m
   `docs/evidence/whiterabbit_<schema>.md` holds structure and counts only.
 - `--summary-only` rebuilds the evidence summary from an existing report without scanning again.
 
-## 3. Rabbit-in-a-Hat (manual, GUI)
+## 3. Rabbit-in-a-Hat (GUI for the model, script for the field arrows)
+
+Steps 1–4 are manual, once per scan report. The field arrows are generated from the YAML specs (key
+`fields.<column>.from`), so the diagram cannot drift from the specs and nobody redraws ~40 arrows by hand.
 
 1. Start `tools\WhiteRabbit_v1.0.0\bin\rabbitInAHat.bat`.
 2. **File → Open Scan Report** → `mappings\whiterabbit\src_mimic\ScanReport.xlsx`.
 3. **Edit → Set Target Database → CDM v5.4**.
-4. Table arrows (drag from source table to target table): `patients` → `person`, `admissions` → `person`
-   (race), `admissions` → `visit_occurrence`, `diagnoses_icd` → `condition_occurrence`,
-   `admissions` → `condition_occurrence` (dates).
-5. Double-click each arrow and draw the field arrows listed in the YAML specs
-   (`config/mappings/mimic_iv_demo/*.yaml`, key `fields`). Put the spec's `rule` text in the arrow's
-   **Logic** box and the decision id (P-1, V-2, C-3, …) in **Comment**.
-6. **File → Save As** → `mappings\rabbitinahat\mimic_iv_demo_etl.json.gz` (local only: it embeds the scan
-   report).
-7. **Generate → ETL Document → Markdown Documents** → folder `mappings\rabbitinahat\mimic_iv_demo_md`.
+4. **File → Save As** → `mappings\rabbit_in_a_hat\mimic_iv_demo_etl.json.gz` (local only: it embeds the scan
+   report). Table arrows drawn in the GUI are kept; missing ones are added by the next step.
+5. Generate the arrows (the input file is not changed; the output replaces every field arrow with the specs'):
+   ```powershell
+   .\.venv\Scripts\python.exe scripts\build_riah_spec.py --source mimic_iv_demo `
+       --input mappings\rabbit_in_a_hat\mimic_iv_demo_etl.json.gz `
+       --output mappings\rabbit_in_a_hat\mimic_iv_demo_etl_from_specs.json.gz
+   ```
+   Table arrow **Logic** = spec file, version, status and grain. Field arrow **Logic** = the spec's `rule`,
+   **Comment** = its `note`.
+6. **File → Open ETL Specs** → the `_from_specs` file. Double-click a table arrow (the line, not the table
+   box) to check the field arrows.
+7. **Generate → ETL Document → Markdown Documents**. Clear the **File name** box and paste the full folder path
+   `D:\enterprise-healthcare-omop-rwe\mappings\rabbit_in_a_hat\mimic_iv_demo_md`, then **Save** (the box keeps the
+   last opened file name otherwise).
 8. Remove data values from the export before it is committed:
-   `.\.venv\Scripts\python.exe scripts\sanitize_riah_markdown.py mappings\rabbitinahat\mimic_iv_demo_md`
+   `.\.venv\Scripts\python.exe scripts\sanitize_riah_markdown.py mappings\rabbit_in_a_hat\mimic_iv_demo_md`
+
+To change a mapping, edit the YAML spec, validate it (section 4) and repeat steps 5–8. Do not edit field
+arrows in the GUI: the next generation replaces them.
 
 ## 4. Mapping specs and validation
 
@@ -54,7 +66,8 @@ The YAML specs are the source of truth; the Rabbit-in-a-Hat document is the pict
 ```
 
 Gate: structure, every target column has a rule (checked against the OMOP CDM 5.4 DDL), every source field
-exists in `src_mimic`, every concept is a valid standard concept of the expected domain. Lookup coverage
+exists in `src_mimic`, every lineage link (`from`) points at a declared source field, every concept is a valid
+standard concept of the expected domain. Lookup coverage
 on the real staging data is reported (WARN when a source value is not covered).
 Evidence: `docs/evidence/mapping_specs_mimic_iv_demo.md`.
 
@@ -85,3 +98,5 @@ chosen.
 | --- | --- | --- |
 | `FATAL: invalid value for parameter "TimeZone": "Asia/Calcutta"` from WhiteRabbit | pgJDBC sends the JVM time zone; Java on Windows reports a legacy zone name the server rejects | `run_whiterabbit.py` starts Java with `-Duser.timezone=UTC` |
 | `ValueError: could not convert string to float: '<= 109334'` | A field has more distinct values than `MAX_DISTINCT_VALUES`; WhiteRabbit writes an upper bound | Fixed in the summary; rebuild with `--summary-only` |
+| `FileNotFoundException ...\mimic_iv_demo_etl_from_specs.json.gz\md_files\image1.png` in the Rabbit-in-a-Hat console; export never finishes (busy cursor) | The Markdown dialog's **File name** box still held the opened `.json.gz`, so it was used as the output folder | Restart Rabbit-in-a-Hat, reopen the spec, paste the full folder path in **File name** (step 7) |
+| Export files exist but `git status` does not list `mimic_iv_demo_md/` | They were written to a sub-folder named `*.json.gz`, which the `.gitignore` rule for scan-bearing specs ignores | Move the files up into `mimic_iv_demo_md` and delete the empty sub-folder |

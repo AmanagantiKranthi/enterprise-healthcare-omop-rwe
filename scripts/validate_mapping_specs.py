@@ -8,7 +8,7 @@ Specs: config/mappings/<source>/*.yaml. For each spec:
   2. Target        every column of the target table (official OMOP CDM DDL, rendered) has exactly one rule,
                    no unknown columns, and NOT NULL columns do not have a NULL rule
   3. Source        every table and field in `source_tables` exists in the staging schema, and every lookup
-                   reads a declared source field
+                   and every column-level lineage link (`from`) reads a declared source field
   4. Concepts      every {concept_id, domain} in the spec exists in vocab.concept, is standard ('S'), valid,
                    and has the expected domain
   5. Candidates    `reference_candidates` are looked up and reported (not gating): used to decide them
@@ -118,9 +118,14 @@ def main(argv: list[str] | None = None) -> int:
                    if c not in src_cols.get(t, set())]
         declared = {f"{t}.{c}" for t, cols in spec.get("source_tables", {}).items() for c in cols}
         bad_lookup = [f"{k}: {lk['source']}" for k, lk in spec.get("lookups", {}).items() if lk["source"] not in declared]
-        ok3 = not bad_src and not bad_lookup
-        checks.append(("3. Source fields", ok3, f"{len(declared)} fields exist in {src_schema}" if ok3 else
-                       f"not in {src_schema}: {bad_src}; lookups reading undeclared fields: {bad_lookup}"))
+        lineage = [(col, src) for col, f in fields.items() for src in f.get("from", [])]
+        bad_from = [f"{col} <- {src}" for col, src in lineage if src not in declared]
+        ok3 = not bad_src and not bad_lookup and not bad_from
+        checks.append(("3. Source fields", ok3,
+                       f"{len(declared)} fields exist in {src_schema}; {len(lineage)} lineage links "
+                       f"('from') point at declared fields" if ok3 else
+                       f"not in {src_schema}: {bad_src}; lookups reading undeclared fields: {bad_lookup}; "
+                       f"lineage to undeclared fields: {bad_from}"))
 
         refs = list(walk_concepts(spec))
         cands = [(lk_name, c) for lk_name, lk in spec.get("lookups", {}).items()

@@ -44,6 +44,7 @@ mappings/usagi/*.ini
 # Profiling and mapping-tool files that contain data values: kept local, never committed.
 # (WhiteRabbit scan reports; Rabbit-in-a-Hat specs embed the scan report.) Summaries go to docs/evidence/.
 mappings/whiterabbit/**/*.xlsx
+mappings/rabbit_in_a_hat/**/*.json.gz
 mappings/rabbitinahat/**/*.json.gz
 
 # Third-party tools downloaded by scripts/fetch_tools.py (pinned in config/tools/tools.yaml).
