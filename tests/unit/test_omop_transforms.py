@@ -133,3 +133,12 @@ def test_timestamps_untouched_by_id_assignment(built):
     c = built["condition_occurrence"].where("condition_occurrence_id = 5").select(
         F.date_format("condition_start_datetime", "yyyy-MM-dd HH:mm:ss").alias("t")).first()
     assert c["t"] == "2160-06-01 10:00:00"
+
+
+def test_condition_ids_do_not_depend_on_input_order(silver, specs, built):
+    shuffled = silver["diagnoses_icd"].orderBy(F.col("icd_code").desc()).repartition(3)
+    again, _ = transforms.condition_occurrence(
+        shuffled, silver["admissions"], silver["concept_source"], silver["maps_to"], specs["condition_occurrence"],
+        build.matching_rule(SOURCE, "condition_occurrence"))
+    key = ["condition_occurrence_id", "visit_occurrence_id", "condition_source_value", "condition_concept_id"]
+    assert sorted(again.select(key).collect()) == sorted(built["condition_occurrence"].select(key).collect())

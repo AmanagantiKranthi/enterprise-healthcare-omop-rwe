@@ -1,0 +1,36 @@
+# Reconciliation of an OMOP CDM built by this project, read by src/omop_lakehouse/quality/reconcile.py.
+#
+# Three independent comparisons, all computed in PostgreSQL or on the published files:
+#   1. Expected values: every number below names where it comes from. None is derived from the data being checked.
+#   2. Second implementation: the CDM is recomputed in SQL from the staging schema (Week 1: landing files loaded
+#      with PostgreSQL COPY, all TEXT; a different path from Bronze → Silver → Spark) and the vocabulary tables,
+#      and compared row by row (EXCEPT ALL in both directions). The SQL restates the spec rules on purpose: two
+#      implementations that agree are evidence that the Spark code does what the spec says.
+#   3. Copies and reruns: PostgreSQL content = Parquet content (fingerprints), and every rebuild from the same
+#      inputs with the same code produced the same tables (run manifests in data/_runs/).
+# Gate: every check equals its expected value. Then the specs can move from implemented to tested.
+
+sources:
+  mimic_iv_demo:
+    cdm_schema: cdm_mimic
+    staging_schema: src_mimic
+    vocab_schema: vocab
+    expected:
+      rows_cdm_source: {value: 1, basis: "one row by definition (spec cdm_source)"}
+      rows_person: {value: 100, basis: "Week 1 row count of hosp/patients.csv.gz (docs/evidence/source_row_counts.md)"}
+      rows_visit_occurrence:
+        value: 275
+        basis: "Week 1 row count of hosp/admissions.csv.gz (docs/evidence/source_row_counts.md)"
+      rows_observation_period:
+        value: 100
+        basis: "every patient has at least one admission (WhiteRabbit: admissions 100 subjects; Silver orphans 0)"
+      rows_condition_occurrence:
+        value: 3958
+        basis: "Week 2 projection by scripts/mapping_rate.py (docs/evidence/mapping_rate_mimic_iv_demo.md)"
+      condition_concept_0: {value: 54, basis: "Week 2 projection (docs/evidence/mapping_rate_mimic_iv_demo.md)"}
+      source_diagnoses: {value: 4506, basis: "Week 1 row count of hosp/diagnoses_icd.csv.gz"}
+      routed_other_domains: {value: 816, basis: "Week 2 projection: diagnosis rows x targets outside Condition"}
+      extra_one_to_many: {value: 268, basis: "Week 2 projection: 4,506 = 3,958 + 816 - 268"}
+      visits_er_and_inpatient:
+        value: 182
+        basis: "WhiteRabbit scan: admissions.edregtime 33.8% empty, so 275 - 93 visits have ED registration (V-2)"

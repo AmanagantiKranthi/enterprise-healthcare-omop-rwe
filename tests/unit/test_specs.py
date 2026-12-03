@@ -9,9 +9,9 @@ from omop_lakehouse.common.specs import SpecError, check_lookup, constant_concep
 
 @pytest.mark.parametrize("table", ["person", "visit_occurrence", "condition_occurrence", "observation_period",
                                    "cdm_source"])
-def test_mimic_specs_are_reviewed_and_implemented(table):
+def test_mimic_specs_are_reviewed_and_tested(table):
     spec = load_spec("mimic_iv_demo", table)
-    assert spec["status"] == "implemented"
+    assert spec["status"] == "tested"
     assert spec["version"] == "1.0.0" and spec["review"]["reviewed_by"] == "project owner"
 
 

@@ -2,7 +2,7 @@
 # Validated by scripts/validate_mapping_specs.py against the DDL, the staging schema and the vocabulary.
 spec: cdm_source
 source: mimic_iv_demo
-status: implemented                 # draft -> reviewed -> implemented -> tested; code: omop/transforms.py
+status: tested                      # draft -> reviewed -> implemented -> tested; gate: quality/reconcile.py
 version: 1.0.0
 review:                             # first reviewed baseline; any rule change from here bumps the version
   reviewed_by: project owner

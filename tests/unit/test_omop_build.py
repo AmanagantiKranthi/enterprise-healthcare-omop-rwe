@@ -8,7 +8,6 @@ import json
 import os
 import shutil
 import uuid
-from pathlib import Path
 
 import pytest
 from pyspark.sql import functions as F
@@ -21,33 +20,9 @@ from omop_lakehouse.omop import build
 REAL = repo_root()
 
 
-def write_silver(spark, root: Path, silver: dict, admissions=None) -> None:
-    for table in build.SILVER_TABLES:
-        df = admissions if (table == "admissions" and admissions is not None) else silver[table]
-        path = root / "data" / "silver" / "mimic_iv_demo" / table
-        df.coalesce(1).write.parquet(str(path))
-        (path / "_lineage.json").write_text(json.dumps(
-            {"silver_run_id": "S1", "silver_rows": df.count(), "fingerprint": f"fp-{table}"}))
-    vocab = root / "data" / "silver" / "vocab"
-    silver["concept_source"].coalesce(1).write.parquet(str(vocab / "concept_source"))
-    silver["maps_to"].coalesce(1).write.parquet(str(vocab / "maps_to"))
-    (vocab / "_snapshot.json").write_text(json.dumps({"run_id": "V1", "versions": {"None": "v5.0 TEST"}}))
-
-
 @pytest.fixture
-def repo(spark, tmp_path, monkeypatch, silver):
-    for rel in ("config/mappings/mimic_iv_demo", "config/mappings/coverage.yaml",
-                "sql/ddl/postgresql/rendered/cdm_mimic/01_tables.sql"):
-        src, dst = REAL / rel, tmp_path / rel
-        dst.parent.mkdir(parents=True, exist_ok=True)
-        (shutil.copytree if src.is_dir() else shutil.copy)(src, dst)
-    (tmp_path / ".git").mkdir()
-    (tmp_path / ".git" / "HEAD").write_text("0123456789abcdef0123456789abcdef01234567\n")
-    monkeypatch.setenv("OMOP_REPO_ROOT", str(tmp_path))
-    build.cdm_ddl.tables.cache_clear()
-    write_silver(spark, tmp_path, silver)
-    yield tmp_path
-    build.cdm_ddl.tables.cache_clear()
+def repo(omop_repo):
+    return omop_repo
 
 
 def run(spark, repo, **kwargs):
@@ -78,7 +53,7 @@ def test_rerun_gives_identical_tables(spark, repo):
         {k: v["fingerprint"] for k, v in second["written"].items() if k != "cdm_source"}
 
 
-def test_failed_gate_publishes_nothing(spark, repo, silver):
+def test_failed_gate_publishes_nothing(spark, repo, silver, write_silver):
     shutil.rmtree(repo / "data" / "silver")
     write_silver(spark, repo, silver, admissions=silver["admissions"].withColumn(
         "dischtime", F.when(F.col("hadm_id") == 11, None).otherwise(F.col("dischtime"))))
