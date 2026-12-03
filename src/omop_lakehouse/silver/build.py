@@ -14,10 +14,8 @@ run leaves the previous Silver in place. Evidence (counts only): docs/evidence/s
 from __future__ import annotations
 
 import argparse
-import contextlib
 import hashlib
 import json
-import shutil
 import sys
 from functools import reduce
 from pathlib import Path
@@ -28,6 +26,7 @@ from pyspark.sql import Column, DataFrame, SparkSession, Window
 from pyspark.sql import functions as F
 
 from omop_lakehouse.common.paths import layer_path, repo_root
+from omop_lakehouse.common.publish import drop_staging, publish, staging_dir
 from omop_lakehouse.common.runlog import RunContext, utc_now
 from omop_lakehouse.common.spark import get_spark
 from omop_lakehouse.ingestion.bronze import read_ledger
@@ -164,26 +163,6 @@ def fingerprint(df: DataFrame) -> str:
     row = df.agg(F.count(F.lit(1)).alias("n"),
                  F.sum(F.conv(F.substring("_row_hash", 1, 15), 16, 10).cast("decimal(38,0)")).alias("s")).first()
     return hashlib.sha256(f"{row['n']}:{row['s'] or 0}".encode()).hexdigest()[:16]
-
-
-def staging_dir(layer: str, source: str, run_id: str) -> Path:
-    """Where a run writes new tables before the swap: <layer>/<source>/_staging/<run id>/<table>. The table folder
-    keeps its plain name because Spark warns about (and may skip) paths whose name starts with '.' or '_'."""
-    return layer_path(layer, source) / "_staging" / run_id
-
-
-def drop_staging(layer: str, source: str, run_id: str) -> None:
-    run_dir = staging_dir(layer, source, run_id)
-    shutil.rmtree(run_dir, ignore_errors=True)
-    with contextlib.suppress(OSError):          # removed only when no other run is staging
-        run_dir.parent.rmdir()
-
-
-def publish(tmp: Path, final: Path) -> None:
-    """Swap the new folder in; the previous one is moved into the staging folder and removed with it."""
-    if final.exists():
-        final.rename(tmp.parent / f"previous-{final.name}")
-    tmp.rename(final)
 
 
 def build_table(spark: SparkSession, run: RunContext, source: str, cfg: dict[str, Any], table: str,

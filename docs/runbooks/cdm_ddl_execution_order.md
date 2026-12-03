@@ -124,6 +124,34 @@ WHERE n.nspname = 'ref_synthea27nj' AND k.contype = 'f';
 - Use this schema as a reference for structure, row counts and clinical values. Vocabulary-dependent work
   (concept names, hierarchies, DQD vocabulary checks) needs the full Athena vocabulary.
 
+## Project ETL load: `cdm_mimic` from MIMIC-IV Demo (run 2026-12-03)
+
+First load into the empty tables, then the constraints (steps 3 to 7 above); every later run reloads with the
+constraints in place:
+
+```powershell
+docker compose -f docker/compose.yaml --profile spark run --rm spark python3.11 -m omop_lakehouse.omop.build --source mimic_iv_demo
+.\.venv\Scripts\python.exe scripts\apply_cdm_ddl.py --step primary_keys --schema cdm_mimic
+.\.venv\Scripts\python.exe scripts\apply_cdm_ddl.py --step indices --schema cdm_mimic
+.\.venv\Scripts\python.exe scripts\apply_cdm_ddl.py --step foreign_keys --schema cdm_mimic
+docker compose -f docker/compose.yaml --profile spark run --rm spark python3.11 -m omop_lakehouse.omop.build --source mimic_iv_demo
+```
+
+| Step | Result on the project machine | Evidence |
+| --- | --- | --- |
+| Build and load (no constraints yet) | 21/21 gates PASS; cdm_source 1, person 100, observation_period 100, visit_occurrence 275, condition_occurrence 3,958; PostgreSQL rows = Parquet rows | `docs/evidence/omop_cdm_mimic.md`, run manifest `20261203T075422Z-bbc7d8f3` |
+| Primary keys | 23/23 | `docs/evidence/cdm_ddl_execution_log.md` |
+| Indices | 49/49 (71 statements including `CLUSTER`) | same log |
+| Foreign keys (`strict`) | 156/156 validated: every concept ID exists in `vocab.concept`, no orphan inside the CDM | same log |
+| Rebuild with the constraints in place | PASS; the five tables have the same fingerprints as the first load | run manifest `20261203T075525Z-fece99f2` |
+
+How a reload works with the foreign keys in place: PostgreSQL refuses `TRUNCATE` of a table that another
+table references, unless the referencing table is truncated in the same statement. The build therefore empties
+every table of the schema in ONE `TRUNCATE` (this ETL owns `cdm_mimic`), then inserts parents before children
+(`cdm_source`, `person`, `observation_period`, `visit_occurrence` sorted so that a preceding visit comes first,
+`condition_occurrence`). The CDM keys are deterministic and fit `integer` (see "Known issue" below: not a
+problem for this project's own ETL).
+
 ## Troubleshooting
 
 | Symptom | Cause | Fix |

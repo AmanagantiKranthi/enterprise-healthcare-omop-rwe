@@ -7,11 +7,12 @@ import pytest
 from omop_lakehouse.common.specs import SpecError, check_lookup, constant_concept, load_spec
 
 
-@pytest.mark.parametrize("table", ["person", "visit_occurrence", "condition_occurrence"])
-def test_reviewed_specs_load(table):
+@pytest.mark.parametrize("table", ["person", "visit_occurrence", "condition_occurrence", "observation_period",
+                                   "cdm_source"])
+def test_mimic_specs_are_reviewed_and_implemented(table):
     spec = load_spec("mimic_iv_demo", table)
-    assert spec["status"] == "reviewed"
-    assert spec["version"] == "1.0.0"
+    assert spec["status"] == "implemented"
+    assert spec["version"] == "1.0.0" and spec["review"]["reviewed_by"] == "project owner"
 
 
 def test_draft_spec_is_refused(tmp_path, monkeypatch):

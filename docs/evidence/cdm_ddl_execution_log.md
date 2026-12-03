@@ -18,3 +18,6 @@ Appended by `scripts/apply_cdm_ddl.py`. Times are UTC.
 | 2026-12-02T19:45:07+00:00 | primary_keys | vocab | ran | 5 | 1.58 | 5/5 objects present |
 | 2026-12-02T19:50:05+00:00 | indices | vocab | ran | 31 | 246.72 | 21/21 objects present |
 | 2026-12-02T19:52:15+00:00 | foreign_keys | vocab | ran | 22 | 79.87 | 22/22 objects present |
+| 2026-12-03T07:55:01+00:00 | primary_keys | cdm_mimic | ran | 23 | 0.29 | 23/23 objects present |
+| 2026-12-03T07:55:09+00:00 | indices | cdm_mimic | ran | 71 | 0.81 | 49/49 objects present |
+| 2026-12-03T07:55:15+00:00 | foreign_keys | cdm_mimic | ran | 156 | 0.25 | 156/156 objects present |

@@ -47,8 +47,9 @@ def check_lookup(name: str, lookup: dict[str, Any]) -> None:
 
 
 def constant_concept(spec: dict[str, Any], column: str) -> int:
-    """concept_id of a field whose rule is `constant` (e.g. a type concept)."""
+    """concept_id of a field whose rule is `constant`, optionally followed by a note such as "(decision O-3)"."""
     field = spec["fields"][column]
-    if field.get("rule") != "constant" or "concept" not in field:
+    words = str(field.get("rule", "")).split()
+    if not words or words[0] != "constant" or "concept" not in field:
         raise SpecError(f"{spec['spec']}.{column} is not a constant concept field")
     return int(field["concept"]["concept_id"])

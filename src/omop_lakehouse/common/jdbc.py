@@ -41,6 +41,30 @@ def read_query(spark: SparkSession, sql: str, *, fetchsize: int = 10000) -> Data
             .option("fetchsize", str(fetchsize)).options(**props).load())
 
 
+def execute(spark: SparkSession, statements: list[str]) -> None:
+    """Run SQL statements (DDL/DML without result sets) in ONE transaction on the driver's JDBC connection: all of
+    them are committed, or none. Spark has no API for this; the pgJDBC driver is registered the way Spark's own
+    JDBC source does it, so the jar given by OMOP_JDBC_JAR is used."""
+    url, props = connection()
+    jvm = spark.sparkContext._jvm
+    jvm.org.apache.spark.sql.execution.datasources.jdbc.DriverRegistry.register(props["driver"])
+    jprops = jvm.java.util.Properties()
+    for key, value in props.items():
+        jprops.setProperty(key, value)
+    conn = jvm.java.sql.DriverManager.getConnection(url, jprops)
+    try:
+        conn.setAutoCommit(False)
+        statement = conn.createStatement()
+        for sql in statements:
+            statement.execute(sql)
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
 def write_table(df: DataFrame, schema: str, table: str, *, truncate_first: bool, batchsize: int = 10000) -> None:
     """Append into an existing table (the official DDL defines it). `truncate_first` empties it in the same call:
     Spark issues TRUNCATE, then inserts; the table definition is never dropped or re-created by Spark."""

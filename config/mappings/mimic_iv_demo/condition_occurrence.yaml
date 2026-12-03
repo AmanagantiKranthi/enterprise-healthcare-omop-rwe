@@ -1,7 +1,7 @@
 # Source-to-target mapping (STM): MIMIC-IV Demo 2.2 -> OMOP CDM 5.4 CONDITION_OCCURRENCE
 spec: condition_occurrence
 source: mimic_iv_demo
-status: reviewed
+status: implemented                 # draft -> reviewed -> implemented -> tested; code: omop/transforms.py
 version: 1.0.0
 review:                             # first reviewed baseline; any rule change from here bumps the version
   reviewed_by: project owner
