@@ -97,3 +97,7 @@ desktop.ini
 .idea/
 .vscode/*
 !.vscode/extensions.json
+
+# DatabaseConnector (OHDSI R) error reports hold SQL and session details; the R scripts write them in their
+# git-ignored output folders, this is a safety net
+errorReportSql*.txt

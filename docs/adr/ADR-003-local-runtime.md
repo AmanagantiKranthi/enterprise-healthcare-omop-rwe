@@ -79,3 +79,16 @@ The follow-up above is closed. `scripts/image_pins.py pin` rewrote every pulled 
 
 Updating a pin: set the reference back to its tag, `docker pull` it, run `image_pins.py pin`, rebuild, run the smoke
 test and `image_pins.py check`, and commit the new digest with the evidence.
+
+## Update 2026-12-03: OHDSI R tools (Week 3 Task 6)
+
+Achilles and DataQualityDashboard run in a third image, `omop-hades:1.19.0-dqd2.9.1` (`docker/hades/Dockerfile`,
+compose service `hades`, profile `hades`, used headless with `Rscript`):
+
+| Item | Value | Why |
+| --- | --- | --- |
+| Base | `ohdsi/broadsea-hades:1.19.0@sha256:95ade14db0acc2dd25d46e82b937399598b547fcec109e7255b61ab6ecf6868e` | Official OHDSI image built from the HADES-wide release 2025Q3 lockfile (R 4.4.1, DatabaseConnector 7.0.0, Achilles 1.7.2). Newest tag on Docker Hub on 2026-12-03 (`latest` had the same digest); `1.23.0` (2026Q3) was not published |
+| Change | DataQualityDashboard 2.8.0 → 2.9.1 from the `v2.9.1` tag commit `321dc449`, `dependencies = FALSE` | 2.8.1 fixed errors with vocabulary tables outside the CDM schema (this project uses `vocab`); 2.9.1 is the release whose thresholds the Week 2 gate uses. All its dependencies are in the base image; nothing else changes |
+| Check | The build stops unless DQD is 2.9.1 from that commit; every R script stops unless DatabaseConnector 7.0.0, Achilles 1.7.2 and DQD 2.9.1 are loaded (`ohdsi/common.R`) | The runtime of the evidence is the runtime in the repository |
+
+`scripts/image_pins.py check` lists the new base under `FROM` (pinned) and the built image under `INFO`.

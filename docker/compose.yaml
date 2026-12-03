@@ -74,5 +74,32 @@ services:
       - ..:/workspace
     mem_limit: 6g
 
+  # OHDSI HADES R packages (Achilles, DataQualityDashboard, DatabaseConnector with JDBC drivers): the official
+  # ohdsi/broadsea-hades:1.19.0 image (HADES-wide release 2025Q3, R 4.4.1) with DataQualityDashboard 2.9.1, see
+  # docker/hades/Dockerfile. Used headless with Rscript; the image's default command (RStudio Server, Rserve) is not
+  # started and no port is published.
+  #   docker compose -f docker/compose.yaml --profile hades build hades
+  #   docker compose -f docker/compose.yaml --profile hades run --rm hades Rscript ohdsi/achilles/run_achilles.R
+  hades:
+    profiles: ["hades"]
+    build:
+      context: hades
+      dockerfile: Dockerfile
+    image: omop-hades:1.19.0-dqd2.9.1
+    working_dir: /workspace
+    env_file:
+      - path: ../.env
+        required: false
+    environment:
+      POSTGRES_HOST: omop-postgres
+      POSTGRES_PORT: "5432"
+      TZ: UTC
+    depends_on:
+      omop-postgres:
+        condition: service_healthy
+    volumes:
+      - ..:/workspace
+    mem_limit: 6g
+
 volumes:
   omop_pgdata:
