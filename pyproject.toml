@@ -23,6 +23,10 @@ select = ["E", "F", "W", "I", "B", "UP", "S"]
 "scripts/{_pg,run_whiterabbit}.py" = ["S603"]
 # image_pins.py also runs `docker` from PATH (S607): the Docker CLI is installed by Docker Desktop.
 "scripts/image_pins.py" = ["S603", "S607"]
+# Tests: assert is the test idiom (S101); fixtures use obviously fake passwords (S105/S106).
+"tests/**" = ["S101", "S105", "S106"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["src"]
+addopts = "-ra"

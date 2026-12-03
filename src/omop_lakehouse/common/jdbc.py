@@ -1,0 +1,43 @@
+"""PostgreSQL access from Spark (pgJDBC 42.7.10, pinned in the image). Credentials come from the environment only
+(the compose service reads the git-ignored .env); they are never logged."""
+
+from __future__ import annotations
+
+import os
+import re
+
+from pyspark.sql import DataFrame, SparkSession
+
+IDENTIFIER = re.compile(r"^[a-z_][a-z0-9_]*$")
+
+
+def check_identifier(name: str) -> str:
+    if not IDENTIFIER.match(name):
+        raise ValueError(f"unsafe SQL identifier: {name!r}")
+    return name
+
+
+def connection() -> tuple[str, dict[str, str]]:
+    missing = [k for k in ("POSTGRES_USER", "POSTGRES_PASSWORD", "POSTGRES_DB") if not os.environ.get(k)]
+    if missing:
+        raise RuntimeError(f"missing environment variables: {', '.join(missing)} (see .env)")
+    host = os.environ.get("POSTGRES_HOST", "omop-postgres")
+    port = os.environ.get("POSTGRES_PORT", "5432")
+    url = f"jdbc:postgresql://{host}:{port}/{os.environ['POSTGRES_DB']}?reWriteBatchedInserts=true"
+    props = {"user": os.environ["POSTGRES_USER"], "password": os.environ["POSTGRES_PASSWORD"],
+             "driver": "org.postgresql.Driver"}
+    return url, props
+
+
+def read_table(spark: SparkSession, schema: str, table: str) -> DataFrame:
+    url, props = connection()
+    return spark.read.jdbc(url, f"{check_identifier(schema)}.{check_identifier(table)}", properties=props)
+
+
+def write_table(df: DataFrame, schema: str, table: str, *, truncate_first: bool, batchsize: int = 10000) -> None:
+    """Append into an existing table (the official DDL defines it). `truncate_first` empties it in the same call:
+    Spark issues TRUNCATE, then inserts; the table definition is never dropped or re-created by Spark."""
+    url, props = connection()
+    mode = "overwrite" if truncate_first else "append"
+    (df.write.mode(mode).option("truncate", "true").option("batchsize", str(batchsize))
+       .jdbc(url, f"{check_identifier(schema)}.{check_identifier(table)}", properties=props))

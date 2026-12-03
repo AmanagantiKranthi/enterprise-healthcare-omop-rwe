@@ -2,6 +2,7 @@
 # Run from the repository root:
 #   docker compose -f docker/compose.yaml --profile spark build spark
 #   docker compose -f docker/compose.yaml --profile spark run --rm spark python3.11 scripts/spark_smoke_test.py
+#   docker compose -f docker/compose.yaml --profile spark run --rm spark python3.11 -m pytest -q
 #
 # Port 5435 is used because 5432-5434 belong to other local projects.
 # Ports are bound to 127.0.0.1 only, so nothing is exposed to the network.
@@ -63,6 +64,9 @@ services:
       POSTGRES_HOST: omop-postgres
       POSTGRES_PORT: "5432"
       TZ: UTC
+      # Pipeline package (src/omop_lakehouse) and the repository root inside the container.
+      PYTHONPATH: /workspace/src
+      OMOP_REPO_ROOT: /workspace
     depends_on:
       omop-postgres:
         condition: service_healthy
