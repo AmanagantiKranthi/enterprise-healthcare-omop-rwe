@@ -13,3 +13,16 @@ tools:
     extract_to: tools/WhiteRabbit_v1.0.0
     zip_root: WhiteRabbit_v1.0.0        # folder inside the zip
     requires: "Java 8 or later (project machine has Java 21); bundles the PostgreSQL JDBC driver 42.7.2"
+
+  usagi:
+    title: OHDSI Usagi
+    version: v1.4.3              # latest release (published 2021-04-09); one asset, a runnable jar
+    license: Apache-2.0
+    repository: https://github.com/OHDSI/Usagi
+    url: https://github.com/OHDSI/Usagi/releases/download/v1.4.3/Usagi_v1.4.3.jar
+    bytes: 19173911              # GitHub release API, 2026-12-03
+    sha256: dbcfe9e2b2ed913a13ee91acbc47a8f491046ee9664984d03e6477c0a73c9f7d
+    # No published checksum: pinned on the first download, 2026-12-03 (printed by fetch_tools.py on the project
+    # machine and recomputed from the same file with sha256sum; trust on first use, like CMS DE-SynPUF).
+    extract_to: tools/Usagi_v1.4.3   # the jar is copied here; Usagi writes its vocabulary index next to it
+    requires: "Java 1.8 or higher (README v1.4.3); the index is built once from the Athena CSV files and can take hours"

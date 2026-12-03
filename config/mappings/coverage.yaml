@@ -4,6 +4,15 @@
 # (spec keys derived.source_vocabulary, source_concept, standard_target, domain_routing). If the spec rule
 # changes, change the entry too; the script prints the spec version it was checked against.
 #
+# Before a spec exists (Week 4: entries without `spec`), the entry states the planned rule; its gate is reported as
+# information for the spec review and does not fail the run.
+#
+# vocabulary (source vocabulary of a row):
+#   field + values - from a version field (e.g. icd_version 9 -> ICD9CM)
+#   value          - one fixed vocabulary (e.g. NDC)
+#   by_pattern     - from the code's pattern, first match wins; no match -> (unknown)
+# missing_codes: placeholder values that mean "no code" (empty strings always do); such rows have no source concept
+# and are not sent to Usagi.
 # code_match:
 #   ignore_dots - REPLACE(concept.concept_code, '.', '') = TRIM(source code)  (MIMIC stores ICD codes without the dot)
 #   exact       - concept.concept_code = TRIM(source code)
@@ -34,3 +43,70 @@ sources:
           standard_max_percent_zero: 5
           source_concept_field: condition_source_concept_id   # DQD sourceConceptRecordCompleteness
           source_max_percent_zero: 10
+
+      # Week 4 Task 3: measured before the specs are written (planned rules; OHDSI/MIMIC etl/etl/lk_procedure.sql and
+      # lk_drug.sql @ d209ed37 use the same vocabularies). Thresholds: DataQualityDashboard v2.9.1 field level,
+      # procedure_* and drug_* rows (5% concept_id 0, 10% source_concept_id 0).
+      - name: procedures
+        table: procedures_icd
+        code: icd_code
+        vocabulary:
+          field: icd_version
+          values: {"9": ICD9Proc, "10": ICD10PCS}
+        code_match: ignore_dots
+        target_domain: Procedure
+        target_table: procedure_occurrence
+        source_name: {table: d_icd_procedures, code: icd_code, version: icd_version, title: long_title}
+        gate:
+          standard_concept_field: procedure_concept_id
+          standard_max_percent_zero: 5
+          source_concept_field: procedure_source_concept_id
+          source_max_percent_zero: 10
+
+      - name: hcpcs
+        table: hcpcsevents
+        code: hcpcs_cd
+        vocabulary:
+          by_pattern:
+            - {pattern: "^[A-V][0-9]{4}$", vocabulary: HCPCS}       # HCPCS Level II: a letter and 4 digits
+            - {pattern: "^[0-9]{4}[0-9AFTU]$", vocabulary: CPT4}    # CPT categories I-III and PLA codes
+        code_match: exact
+        target_domain: Procedure
+        target_table: procedure_occurrence
+        source_name: {table: d_hcpcs, code: code, title: long_description}
+        note: >-
+          CPT4 is not in the vocabulary (it needs a UMLS licence; Week 4 decision D3), so CPT4 codes have no source
+          concept by design.
+        gate:
+          standard_concept_field: procedure_concept_id
+          standard_max_percent_zero: 5
+          source_concept_field: procedure_source_concept_id
+          source_max_percent_zero: 10
+
+      - name: prescriptions
+        table: prescriptions
+        code: ndc
+        vocabulary: {value: NDC}
+        missing_codes: ["0"]
+        code_match: exact
+        target_domain: Drug
+        target_table: drug_exposure
+        source_name: {table: prescriptions, code: ndc, title: drug}
+        note: >-
+          Vocabulary only. OHDSI/MIMIC adds a fallback for rows without a mapped NDC, by drug name and strength
+          (custom_mapping_csv/gcpt_drug_ndc.csv); its effect is measured with the custom mappings (Week 4 Task 4).
+        gate:
+          standard_concept_field: drug_concept_id
+          standard_max_percent_zero: 5
+          source_concept_field: drug_source_concept_id
+          source_max_percent_zero: 10
+
+    # Content for the Type 2 diabetes use case, found through the standard targets and concept_ancestor.
+    # Concepts are named by vocabulary and code; the evidence prints the concept id and name found.
+    content_checks:
+      - name: Type 2 diabetes mellitus diagnoses
+        entry: diagnoses
+        concept: {vocabulary_id: SNOMED, concept_code: "44054006"}
+      - name: Metformin prescriptions
+        entry: prescriptions
+        concept: {vocabulary_id: RxNorm, concept_code: "6809"}

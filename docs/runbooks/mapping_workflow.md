@@ -175,6 +175,87 @@ AVAILABLE 21498751 (LOINC, Meas Value), AGAINST ADVICE 40482021 (SNOMED, Observa
 Observation, invalid `U`), OTHER FACILITY 3040792 (LOINC, Observation). They stay 0 until Visit concepts are
 chosen.
 
+## 5. Usagi review of unmapped source codes (Week 4)
+
+Usagi (OHDSI, Apache-2.0) suggests standard concepts for source codes by matching their names against concept names
+and synonyms; a reviewer accepts, changes or rejects each suggestion. Input: the codes that `scripts/mapping_rate.py`
+found without a standard 'Maps to' (`mappings/usagi/input/`, local).
+
+1. Install the pinned release (v1.4.3, one jar; the release publishes no checksum, so the SHA-256 is pinned on the
+   first download, like CMS DE-SynPUF):
+   ```powershell
+   .\.venv\Scripts\python.exe scripts\fetch_tools.py --tool usagi
+   ```
+   First run: `PIN NEEDED … sha256 <value>`; the value is recorded as `tools.usagi.sha256` in
+   `config/tools/tools.yaml`, then the same command prints `PASS: OHDSI Usagi v1.4.3 installed to tools/Usagi_v1.4.3`.
+2. Start Usagi from the command line in its folder (the Usagi README recommends the command line when the index is
+   built), so its index files are written there (`tools/` is git-ignored):
+   ```powershell
+   Set-Location tools\Usagi_v1.4.3
+   java -Xmx8g -jar Usagi_v1.4.3.jar
+   Set-Location ..\..
+   ```
+3. First start only: Usagi asks for the author name (recorded on every decision) and the vocabulary folder →
+   `vocab\athena_v20260829` (the Athena CSV files loaded in Week 2). The Usagi README warns that the index can take
+   hours; on the project machine it took about 10 minutes (4.8 GB, once per vocabulary release).
+4. **File → Import codes** → `mappings\usagi\input\mimic_iv_demo_diagnoses_unmapped.csv`: source code column
+   `source_code`, source name `source_name`, frequency `source_frequency`, additional info `source_vocabulary_id`;
+   filter "standard concepts" only. Usagi pre-fills its best lexical match for every code: these are suggestions,
+   not decisions. Review each code:
+   - approve a target only if it means the same (equivalence EQUAL) or is broader (WIDER): a 'Maps to' never adds
+     detail the source code does not have; LOINC *Answer* concepts are values, never row targets;
+   - otherwise select the target, **Remove concept**, set the equivalence to UNMATCHED, write the reason in
+     **Comment** and approve the "no match".
+5. **File → Save as** → `mappings\usagi\mimic_iv_demo_diagnoses_usagi.csv` (local: it holds the frequencies).
+6. Write the committed record (code, decision, target, reason, reviewer; no counts) and check the review:
+   ```powershell
+   .\.venv\Scripts\python.exe scripts\usagi_record.py --source mimic_iv_demo --entry diagnoses
+   ```
+   Gate: every code APPROVED; targets only EQUAL or WIDER; "no match" only UNMATCHED with a comment. Outputs
+   `config/mappings/mimic_iv_demo/usagi_diagnoses.csv` and `docs/evidence/usagi_review_mimic_iv_demo_diagnoses.md`.
+
+Result on 2026-12-03 (23 diagnosis codes, 54 rows): all UNMATCHED. 10 secondary malignant neoplasm codes (ICD9CM
+197.x/198.x, ICD10CM C78.x): their OMOP targets are Cancer Modifier metastasis concepts, and that vocabulary is not in
+the Athena bundle (the SNOMED metastasis disorders are non-standard here, with only 'Maps to value'); they map after
+a vocabulary refresh. 13 ICD10CM Y92.x place-of-occurrence codes: no 'Maps to' in Athena although SNOMED is in the
+bundle, and no equivalent standard concept. A first pass that approved all 23 pre-filled suggestions as EQUAL was
+discarded: it mapped places to unrelated LOINC concepts and LOINC answers, and secondary cancers to primary sites.
+
+## 6. Custom mappings from the OHDSI MIMIC ETL (Week 4)
+
+MIMIC-IV has local codes that no OHDSI vocabulary covers: lab item ids (`d_labitems` has no LOINC column in 2.2),
+free-text units, drug labels of prescriptions without an NDC, routes, insurance, marital status, language and DRG
+descriptions. The OHDSI MIMIC ETL publishes mappings for them (`custom_mapping_csv/`, Apache-2.0). Seven of its files
+are copied unmodified into `config/mappings/mimic_iv_demo/ohdsi_gcpt/` (with `LICENSE` and `NOTICE.md`) and pinned by
+SHA-256 in `config/mappings/custom_mappings.yaml`. They are not loaded into the shared `vocab` schema (Week 4 decision
+D1): the script below checks every target against the vocabulary release and writes OMOP SOURCE_TO_CONCEPT_MAP rows.
+
+```powershell
+.\.venv\Scripts\python.exe scripts\custom_mappings.py --source mimic_iv_demo
+```
+
+Per row: the target must be a valid standard concept of this release; otherwise it is replaced by its valid
+standard 'Maps to' targets (remapped), or dropped (the source code gets concept_id 0). The final target's domain must
+be one the file's role allows (`target`: the row's concept, e.g. Measurement for labs; `value`: a value, unit or route
+concept). Outputs: `config/mappings/mimic_iv_demo/source_to_concept_map.csv` (committed, read by the vocabulary
+snapshot) and `docs/evidence/custom_mappings_mimic_iv_demo.md`.
+
+A `target` concept decides the CDM table by its domain (OMOP convention; the OHDSI/MIMIC ETL routes on
+`target_domain_id` the same way), so a file's `domains` lists every table the ETL routes that source to. Rows a
+reviewer rejects are listed under the file's `exclude` (source code, target, reason): they are left out and the
+source code gets concept_id 0. An exclusion that matches no row fails the run, so a changed file or vocabulary forces a
+new review. A failed gate writes the evidence only and leaves the SOURCE_TO_CONCEPT_MAP file untouched.
+
+### Review (2026-12-03, delegated Week 4 decision D6)
+
+The first run against `v5.0 29-AUG-26` found 3 targets outside the allowed domains:
+
+| File | Source code | Target | Decision |
+| --- | --- | --- | --- |
+| `gcpt_meas_lab_loinc_mod.csv` | itemid 51670 (`Icd9`, Blood, Chemistry) | 3038810, LOINC 39222-5, Observation | allowed: labs may route to OBSERVATION by the target domain |
+| `gcpt_meas_unit.csv` | `None` | 4124462, SNOMED qualifier value 'None', Meas Value | excluded: not a unit; unit_concept_id 0 |
+| `gcpt_drug_ndc.csv` | `Fat Emulsion 20% 1 Syringe` | 40217872, HCPCS S5003 (deprecated home-infusion code), Device | excluded: a lipid emulsion is a drug, the target is not a drug concept; drug_concept_id 0 until a reviewed drug mapping exists |
+
 ## Troubleshooting
 
 | Symptom | Cause | Fix |

@@ -121,3 +121,14 @@ def test_load_database_is_atomic_with_foreign_keys(spark, repo):
         assert after == before
     finally:
         jdbc.execute(spark, [f"DROP SCHEMA {schema} CASCADE", f"DROP SCHEMA IF EXISTS {schema}_load CASCADE"])
+
+
+def test_matching_rule_skips_entries_without_a_spec(tmp_path, monkeypatch):
+    (tmp_path / "config" / "mappings").mkdir(parents=True)
+    (tmp_path / "config" / "mappings" / "coverage.yaml").write_text(
+        "sources:\n  s:\n    entries:\n      - {name: hcpcs}\n      - {name: diagnoses, spec: condition_occurrence}\n",
+        encoding="utf-8")
+    monkeypatch.setenv("OMOP_REPO_ROOT", str(tmp_path))
+    assert build.matching_rule("s", "condition_occurrence")["name"] == "diagnoses"
+    with pytest.raises(build.BuildError, match="exactly one entry"):
+        build.matching_rule("s", "drug_exposure")

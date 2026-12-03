@@ -74,7 +74,8 @@ def read_inputs(spark: SparkSession, source: str) -> tuple[dict[str, DataFrame],
 def matching_rule(source: str, spec_name: str) -> dict[str, Any]:
     """The spec's concept-matching rule in machine-readable form (config/mappings/coverage.yaml)."""
     config = yaml.safe_load((repo_root() / "config" / "mappings" / "coverage.yaml").read_text(encoding="utf-8"))
-    entries = [e for e in config["sources"][source]["entries"] if e["spec"] == spec_name]
+    # entries without a spec (measured before their spec exists) are not matching rules of any table yet
+    entries = [e for e in config["sources"][source]["entries"] if e.get("spec") == spec_name]
     if len(entries) != 1:
         raise BuildError(f"config/mappings/coverage.yaml needs exactly one entry for spec {spec_name!r}")
     return entries[0]

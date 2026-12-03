@@ -1,0 +1,71 @@
+# Third-party custom mappings, checked against the project's vocabulary release by scripts/custom_mappings.py and
+# written as OMOP SOURCE_TO_CONCEPT_MAP rows (Week 4 decision D1: OMOP format; the shared `vocab` schema is not
+# changed). Every file is pinned by SHA-256; a different file stops the run.
+#
+# role:
+#   target - the concept becomes the row's *_concept_id (e.g. measurement_concept_id); it must end up a valid
+#            standard concept of one of `domains`
+#   value  - the concept becomes value_as_concept_id, unit_concept_id or route_concept_id; it must end up a valid
+#            standard concept of one of `domains`
+# A target that is not a valid standard concept is replaced by its valid 'Maps to' targets when it has any (recorded
+# as remapped); otherwise the row is dropped (the source code then gets concept_id 0) and reported.
+# A `target` concept decides the CDM table by its domain (OMOP convention; the OHDSI/MIMIC ETL routes on
+# target_domain_id the same way), so `domains` lists every table the ETL routes that source to.
+# exclude: rows a reviewer rejected (source code + target + reason); the source code gets concept_id 0. An exclusion
+# that matches no row fails the run, so a changed file or vocabulary forces a new review.
+
+sources:
+  mimic_iv_demo:
+    folder: config/mappings/mimic_iv_demo/ohdsi_gcpt
+    output: config/mappings/mimic_iv_demo/source_to_concept_map.csv
+    origin: {repository: https://github.com/OHDSI/MIMIC, commit: d209ed37bcc533a69923dfd413fb15d53a6dad58,
+             folder: custom_mapping_csv, license: Apache-2.0}
+    files:
+      - file: gcpt_meas_lab_loinc_mod.csv
+        sha256: 2e383bc0c93956ea12709e333dcdb9aef6c8fceff8c9181cb5cc2c5601f9c4d0
+        used_for: labevents.itemid → measurement_concept_id (or observation_concept_id for an Observation target)
+        role: target
+        domains: [Measurement, Observation]   # 1 Observation target: itemid 51670 → LOINC 39222-5 (2026-12-03)
+      - file: gcpt_meas_unit.csv
+        sha256: 1b7eca53b2782d95eae11f7b2b0972853b3276256ffd145daf3131cc43a3f1d6
+        used_for: labevents.valueuom → unit_concept_id (after an exact UCUM code match)
+        role: value
+        domains: [Unit]
+        exclude:
+          - source_code: "None"
+            target_concept_id: 4124462
+            reason: >-
+              valueuom 'None' carries no unit; the target is the SNOMED qualifier value 'None' (Meas Value), not a
+              unit, so unit_concept_id stays 0 (review 2026-12-03, delegated Week 4 decision D6)
+      - file: gcpt_drug_ndc.csv
+        sha256: 3b908521526c45ef00de8395bd74d880b2ffb18d9fec034acf6a1b7be25ca2a5
+        used_for: prescriptions drug label + strength → drug_concept_id when the NDC has no standard 'Maps to'
+        role: target
+        domains: [Drug]
+        exclude:
+          - source_code: Fat Emulsion 20% 1 Syringe
+            target_concept_id: 40217872
+            reason: >-
+              a lipid emulsion is a drug; the target is HCPCS S5003, a deprecated home-infusion supply code in the
+              Device domain, not a drug concept, so drug_concept_id stays 0 until a reviewed drug mapping exists
+              (review 2026-12-03, delegated Week 4 decision D6)
+      - file: gcpt_drug_route.csv
+        sha256: 4b39afed20e5df884aab41e59d119e0e68bec64f91c60415f471f370a793895b
+        used_for: prescriptions.route → route_concept_id
+        role: value
+        domains: [Route]
+      - file: gcpt_obs_insurance.csv
+        sha256: b16098be3ca08a0d86057046260048040565be99b6d09ee7db0ee262ba89338e
+        used_for: admissions.insurance → value_as_concept_id of an OBSERVATION 'Primary insurance' row
+        role: value
+        domains: [Observation, Meas Value, Payer, Plan]
+      - file: gcpt_obs_marital.csv
+        sha256: 0e8ecaffe2d528e8e090d01e820f4c386ea74a2157d4918df82e3ee4525e08ea
+        used_for: admissions.marital_status and language → value_as_concept_id of OBSERVATION rows
+        role: value
+        domains: [Observation, Meas Value, Language]
+      - file: gcpt_obs_drgcodes.csv
+        sha256: b90437d399d8823751a50b08405516e9a63caaeacb57f42c1723a47286b45a09
+        used_for: drgcodes.description → value_as_concept_id of an OBSERVATION 'DRG' row
+        role: value
+        domains: [Observation, Condition, Procedure, Meas Value]

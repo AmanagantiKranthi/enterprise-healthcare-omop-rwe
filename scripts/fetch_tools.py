@@ -2,10 +2,13 @@
 
 Usage (repository root, Windows host .venv):
     .\\.venv\\Scripts\\python.exe scripts\\fetch_tools.py --tool whiterabbit
+    .\\.venv\\Scripts\\python.exe scripts\\fetch_tools.py --tool usagi
 
 Steps: download to tools/_downloads/<file>.part with retries, check size and SHA-256 against
-config/tools/tools.yaml, rename, then extract with a zip-slip guard. Idempotent: a verified zip is not
-downloaded again, and an existing extraction whose marker records the same SHA-256 is kept.
+config/tools/tools.yaml, rename, then install: a zip is extracted with a zip-slip guard, a jar is copied.
+Idempotent: a verified download is not fetched again, and an installation whose marker records the same SHA-256 is
+kept. A tool whose publisher gives no checksum has `sha256: null` until its first download: the script then checks
+the size, prints the SHA-256 to pin in the config, and installs nothing (exit code 3).
 """
 
 from __future__ import annotations
@@ -63,21 +66,33 @@ def main(argv: list[str] | None = None) -> int:
 
     DOWNLOADS.mkdir(parents=True, exist_ok=True)
     zip_path = DOWNLOADS / spec["url"].rsplit("/", 1)[-1]
-    if not (zip_path.exists() and sha256_of(zip_path) == spec["sha256"]):
+    pinned = spec.get("sha256")
+    if not (zip_path.exists() and (pinned is None or sha256_of(zip_path) == pinned)):
         print(f"Downloading {spec['url']} ...")
         download(spec["url"], zip_path)
     size, sha = zip_path.stat().st_size, sha256_of(zip_path)
-    if size != spec["bytes"] or sha != spec["sha256"]:
+    if size != spec["bytes"] or (pinned is not None and sha != pinned):
         zip_path.unlink()
-        print(f"FAIL: {zip_path.name} has {size} bytes / sha256 {sha}; expected {spec['bytes']} / {spec['sha256']}. "
+        print(f"FAIL: {zip_path.name} has {size} bytes / sha256 {sha}; expected {spec['bytes']} / {pinned}. "
               "The file was deleted.", file=sys.stderr)
         return 1
+    if pinned is None:
+        print(f"PIN NEEDED: {zip_path.name} has the expected {size:,} bytes and sha256 {sha}. The publisher gives no "
+              f"checksum: record this value as tools.{args.tool}.sha256 in config/tools/tools.yaml, then run again. "
+              "Nothing was installed.")
+        return 3
     print(f"Verified {zip_path.name}: {size:,} bytes, sha256 {sha}")
 
     target = REPO_ROOT / spec["extract_to"]
     marker = target / ".verified-sha256"
     if marker.exists() and marker.read_text(encoding="utf-8").strip() == sha:
-        print(f"Already extracted: {target.relative_to(REPO_ROOT).as_posix()}")
+        print(f"Already installed: {target.relative_to(REPO_ROOT).as_posix()}")
+        return 0
+    if zip_path.suffix.lower() == ".jar":      # a single runnable jar: copied, not extracted
+        target.mkdir(parents=True, exist_ok=True)
+        (target / zip_path.name).write_bytes(zip_path.read_bytes())
+        marker.write_text(sha + "\n", encoding="utf-8")
+        print(f"PASS: {spec['title']} {spec['version']} installed to {target.relative_to(REPO_ROOT).as_posix()}")
         return 0
     root = spec["zip_root"].rstrip("/") + "/"
     with zipfile.ZipFile(zip_path) as archive:
