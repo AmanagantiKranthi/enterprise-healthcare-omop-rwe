@@ -6,6 +6,7 @@
 | Repository | `enterprise-healthcare-omop-rwe`, branch `main` |
 | Commits | `2c99925` … `af9580d`, plus the Task 7 commit that adds this report (see `git log`) |
 | Status | Tasks 1–7 complete; everything below ran on the local Docker stack (Spark container, PostgreSQL 16, `omop-hades`). Nothing is deployed on AWS. |
+| Validation | PASS: static audit and an end-to-end rerun from the pipeline runbook with identical data fingerprints (`docs/evidence/week_3_validation.md`) |
 
 Every number in this report is copied from a committed evidence file under `docs/evidence/`, except the test and
 lint counts, which come from the Task 7 verification run on the project machine (section 3). Healthcare data,
@@ -35,10 +36,10 @@ the Parquet layers, run manifests, vocabulary files and OHDSI tool output are ke
 
 | Task | Delivered | Gate | Commits | Evidence |
 | --- | --- | --- | --- | --- |
-| 1. ETL framework | `src/omop_lakehouse`: Spark session (UTC, ANSI, Glue 5.1 versions), run id + JSON logs + run manifest, YAML spec loader and spec-driven lookups, JDBC from `.env`; pytest in the Spark container | 33 unit tests PASS, ruff clean | `2c99925` | `tests/unit/`, README |
+| 1. ETL framework | `src/omop_lakehouse`: Spark session (UTC, ANSI, Glue 5.1 versions), run id + JSON logs + run manifest, YAML spec loader and spec-driven lookups, JDBC from `.env`; pytest in the Spark container | 33 unit tests PASS at that commit (38 today), ruff clean | `2c99925` | `tests/unit/`, README |
 | 2. Bronze | Landing `csv.gz` → Parquet, every column as text as received + `_source_file`, `_source_sha256`, `_ingested_at`; SHA-256 ledger: a file already in the ledger is skipped, a changed file becomes a new batch | 31/31 PASS: rows = Week 1, SHA-256 = manifest; rerun skipped 31/31 | `f83ea18` | `bronze_mimic_iv_demo.md` |
 | 3. Silver | Schema contract and strict typing (`try_cast`, `try_to_timestamp`), required columns, exact duplicates, key conflicts, foreign keys, rules; quarantine with reasons; staged publish; vocabulary snapshot (ICD9CM, ICD10CM, 'Maps to') as Parquet | silver + quarantine = bronze, quarantine ≤ 1%; snapshot Parquet = PostgreSQL | `d96ef46` | `silver_mimic_iv_demo.md`, `vocab_snapshot.md` |
-| 4. OMOP transforms | OBSERVATION_PERIOD and CDM_SOURCE specs reviewed (6 decisions approved); transforms for 5 tables, rules read from the specs, CDM DDL as the output contract; deterministic IDs; gates before publish; PostgreSQL load in one transaction | 21/21 gates; PK 23/23, indices 49/49, FK 156/156 strict; rebuild = same fingerprints | `5df1f78`, `d176b40` | `omop_cdm_mimic.md`, `cdm_ddl_execution_log.md`, `docs/runbooks/cdm_ddl_execution_order.md` |
+| 4. OMOP transforms | OBSERVATION_PERIOD and CDM_SOURCE specs reviewed (6 decisions approved); transforms for 5 tables, rules read from the specs, CDM DDL as the output contract; deterministic IDs; gates before publish; PostgreSQL reload in foreign-key order | 21/21 gates; PK 23/23, indices 49/49, FK 156/156 strict; rebuild = same fingerprints | `5df1f78`, `d176b40` | `omop_cdm_mimic.md`, `cdm_ddl_execution_log.md`, `docs/runbooks/cdm_ddl_execution_order.md` |
 | 5. Reconciliation | Expected values from Week 1–2 evidence; the CDM recomputed in SQL from the staging schema `src_mimic` and compared with `EXCEPT ALL` both ways; copies and reruns by fingerprint; specs → `tested` | 19/19 checks | `a3cb07e` | `reconciliation_mimic_iv_demo.md` |
 | 6. Data quality | `omop-hades` image (official `ohdsi/broadsea-hades:1.19.0` pinned by digest + DataQualityDashboard 2.9.1); R scripts for Achilles and DQD; evidence report with small counts masked; review of every failure | DQD errors 0; Achilles complete, 0 unexpected error reports | `af9580d` | `dqd_cdm_mimic.md`, `docs/quality/dqd_cdm_mimic_review.md` |
 | 7. Report and design | This report; pipeline runbook; Rabbit-in-a-Hat regenerated and exported; README updated | lint 0 findings; unit tests pass; export sanitized | Task 7 commit | this file, `docs/runbooks/pipeline_mimic_iv_demo.md`, `mappings/rabbit_in_a_hat/mimic_iv_demo_md/` |
@@ -54,12 +55,12 @@ the Parquet layers, run manifests, vocabulary files and OHDSI tool output are ke
 | Condition routing | 4,506 source rows = 3,958 written + 816 routed − 268 one-to-many extras; routed: Observation 744, Procedure 36, Measurement 32, Episode 4; condition_concept_id 0: 54 rows (1.36%); every source row has a source concept (ICD10CM 2,313, ICD9CM 2,193) |
 | Lookup coverage | 0 source values without a rule for gender, race, ethnicity, admitted_from, discharged_to |
 | Constraints | PK 23/23; indices 49/49 (71 statements including `CLUSTER`); FK 156/156 validated (`strict`: every concept ID exists in `vocab.concept`, no orphan inside the CDM) |
-| Reconciliation | 19/19: 10 expected values, 7 SQL comparisons with 0 differences (IDs, values, dates, mapping, ID order, observation periods, vocabulary version), copies identical, 1 rebuild identical |
+| Reconciliation | 19/19: 10 expected values, 7 SQL comparisons with 0 differences (IDs, values, dates, mapping, ID order, observation periods, vocabulary version), copies identical, rebuilds identical (2 compared after the validation rerun) |
 | Achilles | 1.7.2: 231 analyses, 951 result rows, 151 distribution rows; small-cell count 5, rows below it 0; unexpected error reports 0; 17 s |
 | DataQualityDashboard | 2.9.1: 2,384 checks: 727 passed, 21 failed, 1,636 not applicable, 0 errors (DQD's overview counts not-applicable checks as passed: 99.12%); 106 s |
 | DQD failures | 7 completeness: CDM tables not built yet; 2 completeness: admitted_from 6.91% and discharged_to 8.15% concept_id 0 (threshold 5%) by spec decision; 1 conformance: DRUG_STRENGTH.ingredient_concept_id `fkClass`, 3,587 rows (0.12%), vocabulary content; 11 plausibility: `plausibleValueHigh` on dates, because MIMIC shifts dates into 2100–2200 |
 | Rabbit-in-a-Hat | 6 table arrows (1 added: admissions → observation_period), 47 field arrows, all from the YAML specs; Markdown export sanitized (no data values) |
-| Tests and lint | pytest in the Spark container: 97 passed, 1 skipped (the PostgreSQL load test, which runs with `OMOP_TEST_PG=1`); ruff 0.17.6 on `scripts`, `src`, `tests`: 0 findings |
+| Tests and lint | pytest in the Spark container: 98 tests, 97 passed, 1 skipped (the PostgreSQL load test, which runs with `OMOP_TEST_PG=1`). By area: framework 38, Bronze 10, Silver 11, vocabulary snapshot 5, OMOP 18 (transforms 12, build 6), reconciliation 6, DQD report 10. ruff 0.17.6 on `scripts`, `src`, `tests`: 0 findings |
 
 ## 4. Implementation status
 
@@ -94,6 +95,9 @@ the Parquet layers, run manifests, vocabulary files and OHDSI tool output are ke
 - Supply chain: the R image is pinned by digest, and DataQualityDashboard is installed from its release tag commit,
   with the version and commit checked during the image build.
 - The Rabbit-in-a-Hat export is sanitized before commit (most-frequent-value column removed).
+- Scope of small-count masking: it applies to OHDSI tool output and scan reports. The ETL evidence reports row
+  counts per check and per domain without patient attributes or codes (for example, 1 admission flagged by
+  ADM-W4, 4 diagnosis rows routed to Episode).
 
 These are engineering controls for a portfolio project on open data; they are not a HIPAA compliance claim.
 
@@ -106,9 +110,9 @@ These are engineering controls for a portfolio project on open data; they are no
 | Silver types, keys and foreign keys from the official mimic-code DDL (commit `e3e0310d`); quarantine on parse failure, missing required value, duplicate, key conflict, orphan, ADM-1 and DX-1; warnings never block; gate quarantine ≤ 1% | `config/lakehouse/silver.yaml` |
 | Spark parses times with `timeParserPolicy=CORRECTED` and `try_*` functions, so a bad value becomes NULL and is quarantined instead of failing the job | `src/omop_lakehouse/common/spark.py` |
 | The OMOP build reads a vocabulary snapshot pinned to one release (Parquet), not the live database | `src/omop_lakehouse/silver/vocab_snapshot.py` |
-| Surrogate IDs from sort keys (decision C-1), so a rerun gives the same IDs | condition spec, `src/omop_lakehouse/omop/transforms.py` |
-| Gates before publish; staged write, then folder swap; PostgreSQL reload in one transaction (one `TRUNCATE` of every `cdm_mimic` table, then parents before children) | `src/omop_lakehouse/omop/build.py`, `src/omop_lakehouse/common/publish.py`, DDL runbook |
-| OBSERVATION_PERIOD: one period per person from the first to the last visit date, id = person_id, type 32828 (O-1 to O-3) | `config/mappings/mimic_iv_demo/observation_period.yaml` |
+| Source keys as IDs where they exist (person_id = subject_id, visit_occurrence_id = hadm_id, observation_period_id = person_id); condition_occurrence_id numbered from sort keys (decision C-1), so a rerun gives the same IDs | specs, `src/omop_lakehouse/omop/transforms.py` |
+| Gates before publish; staged Parquet write, then folder swap; PostgreSQL reload: one `TRUNCATE` of every `cdm_mimic` table (one transaction), then inserts parents before children, then row counts compared with the Parquet files. The reload as a whole is not atomic (see open items) | `src/omop_lakehouse/omop/build.py`, `src/omop_lakehouse/common/publish.py`, DDL runbook |
+| OBSERVATION_PERIOD: one period per person from the earliest to the latest event date over the person's visits and conditions, id = person_id, type 32828 (O-1 to O-3) | `config/mappings/mimic_iv_demo/observation_period.yaml` |
 | CDM_SOURCE: holder = repository owner, ETL reference = repository URL + commit, source release 2023-01-31, CDM release date = run date (CS-1 to CS-3) | `config/mappings/mimic_iv_demo/cdm_source.yaml` |
 | A spec becomes `tested` only after the reconciliation passes | specs, `quality/reconcile.py` |
 | OHDSI runtime: official `ohdsi/broadsea-hades:1.19.0` (HADES 2025Q3) pinned by digest, with DataQualityDashboard 2.8.0 replaced by 2.9.1 | ADR-003, `docker/hades/Dockerfile` |
@@ -157,6 +161,9 @@ These are engineering controls for a portfolio project on open data; they are no
 6. LICENSE file and OHDSI DDL attribution before the repository is made public.
 7. ADR comparing AWS Glue 5.1 and 6.0 before AWS work.
 8. `docs/evidence/cdm_ddl_execution_log.md` gets CRLF line endings on Windows (Git normalizes them on commit).
+9. Make the PostgreSQL reload atomic: today the `TRUNCATE` commits before Spark's JDBC inserts, so a load that fails
+   halfway leaves `cdm_mimic` partly filled until the next successful run (the Parquet copy is never affected).
+   Options: load into a shadow schema and swap it in, or insert through one JDBC transaction.
 
 ## 10. Overall status estimate
 

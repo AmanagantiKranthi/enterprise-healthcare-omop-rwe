@@ -2,8 +2,8 @@
 
 All commands run in Windows PowerShell from the repository root `D:\enterprise-healthcare-omop-rwe`. Run the steps in
 order. Every step writes an evidence file under `docs/evidence/` and the next step starts only if that file says
-**PASS** (or **RAN** for the OHDSI tools). Every step can be run again: an unchanged input gives the same output,
-and the Silver and OMOP steps replace their output only after their gates pass.
+**PASS** (or **RAN** for the OHDSI tools). Every step can be run again: an unchanged input gives the same data
+(same fingerprints), and the Silver and OMOP steps replace their Parquet output only after their gates pass.
 
 `spark` = `docker compose -f docker/compose.yaml --profile spark run --rm spark`;
 `hades` = `docker compose -f docker/compose.yaml --profile hades run --rm hades`.
@@ -58,5 +58,6 @@ so run them after step 4 (and step 5 on a first load).
 | Silver FAIL: quarantine rate above 1% | source rows break the schema contract or a rule | read the reasons in `data/quarantine/…/_reasons`; fix the rule or the source, never the gate |
 | OMOP build FAIL on a gate | the output would break the CDM contract; nothing was published | the evidence file names the gate and the table |
 | `TRUNCATE` refused during a reload | foreign keys are in place | the build truncates every `cdm_mimic` table in one statement; do not truncate tables by hand |
+| OMOP build fails during the PostgreSQL load | the load is not atomic: the `TRUNCATE` is already committed | `cdm_mimic` is partly filled; the Parquet copy is intact. Fix the cause and run step 4 again |
 | DQD: `relation results.cohort does not exist` | DQD 2.9.1 looks for COHORT in `cohortDatabaseSchema` | `run_dqd.R` passes `cohortDatabaseSchema = cdm` |
 | `errorReportSql.txt` appears in the repository root | a script ran outside its output folder | the R scripts work inside `data/quality/<cdm>/…`; the file name is git-ignored |
