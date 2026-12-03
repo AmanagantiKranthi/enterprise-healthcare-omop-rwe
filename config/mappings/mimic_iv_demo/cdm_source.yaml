@@ -1,0 +1,66 @@
+# Source-to-target mapping (STM): MIMIC-IV Demo 2.2 -> OMOP CDM 5.4 CDM_SOURCE
+# Validated by scripts/validate_mapping_specs.py against the DDL, the staging schema and the vocabulary.
+spec: cdm_source
+source: mimic_iv_demo
+status: reviewed                    # draft -> reviewed -> implemented -> tested
+version: 1.0.0
+review:                             # first reviewed baseline; any rule change from here bumps the version
+  reviewed_by: project owner
+  reviewed_on: "2026-12-03"
+  approved_decisions: [CS-1, CS-2, CS-3]
+  basis: >-
+    Draft 0.1.0 approved as written. Specs gate (structure, every DDL column has a rule, lineage,
+    cdm_version_concept_id 756265
+    standard and valid in v5.0 29-AUG-26) recorded in docs/evidence/mapping_specs_mimic_iv_demo.md.
+target: {cdm_version: "5.4", schema: cdm_mimic, table: cdm_source}
+grain: exactly one row describing this CDM instance (metadata, no source rows)
+source_tables: {}                   # metadata from config/sources/source_registry.yaml, the run and the vocabulary
+references:
+  - "OHDSI/MIMIC etl/etl/cdm_cdm_source.sql @ d209ed37bcc533a69923dfd413fb15d53a6dad58"
+  - "PhysioNet landing page https://physionet.org/content/mimic-iv-demo/2.2/ (Published Jan. 31, 2023, Version 2.2)"
+
+fields:
+  cdm_source_name: {rule: "'MIMIC-IV Clinical Database Demo 2.2' (source_registry title + version)"}
+  cdm_source_abbreviation: {rule: "'MIMIC-IV-Demo-2.2' (17 of 25 characters)"}
+  cdm_holder: {rule: "'AmanagantiKranthi (enterprise-healthcare-omop-rwe)' (decision CS-1)"}
+  source_description:
+    rule: >-
+      'MIMIC-IV Clinical Database Demo 2.2 (PhysioNet, ODbL-1.0): de-identified hospital records of 100 patients of
+      Beth Israel Deaconess Medical Center. Dates are shifted into the future by the source (years 2100-2200).
+      Hospital data only: patients are observed during hospital encounters; the observation period spans the
+      first to the last encounter, and the absence of records between encounters is not evidence of absence.'
+  source_documentation_reference: {rule: "'https://physionet.org/content/mimic-iv-demo/2.2/' (DOI 10.13026/dp1f-ex47)"}
+  cdm_etl_reference:
+    rule: "'https://github.com/AmanagantiKranthi/enterprise-healthcare-omop-rwe @ ' || git commit of the run (CS-2)"
+  source_release_date: {rule: "DATE '2023-01-31' (PhysioNet publication date of version 2.2) (decision CS-3)"}
+  cdm_release_date: {rule: "UTC date of the ETL run that wrote the CDM (decision CS-3)"}
+  cdm_version: {rule: "'5.4'"}
+  cdm_version_concept_id:
+    rule: constant
+    concept: {concept_id: 756265, domain: Metadata, name_hint: OMOP CDM Version 5.4.0}
+  vocabulary_version: {rule: "vocabulary release from the vocabulary snapshot (vocabulary 'None' row, v5.0 29-AUG-26)"}
+
+decisions:
+  - id: CS-1
+    topic: cdm_holder
+    choice: the project owner (GitHub account) holds this CDM instance; PhysioNet holds the source data
+    why: >-
+      OMOP CDM_SOURCE.cdm_holder names who holds the CDM conversion. The OHDSI reference puts 'PhysioNet' because
+      it was written for a conversion PhysioNet publishes; this conversion is the project's own.
+  - id: CS-2
+    topic: cdm_etl_reference
+    choice: repository URL plus the git commit of the run
+    why: >-
+      Points to the exact ETL code that produced the data (the repository is private until it is made public;
+      the commit hash stays valid).
+  - id: CS-3
+    topic: dates
+    choice: source_release_date = 2023-01-31 (PhysioNet version 2.2); cdm_release_date = run date (UTC)
+    why: >-
+      Both are facts that can be checked: the PhysioNet page date and the run manifest. The OHDSI reference uses a
+      placeholder source date marked "to look up".
+
+quality_checks:
+  - exactly one row
+  - vocabulary_version equals the vocabulary snapshot release
+  - cdm_etl_reference commit equals the run manifest git commit

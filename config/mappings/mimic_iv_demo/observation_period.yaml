@@ -1,0 +1,77 @@
+# Source-to-target mapping (STM): MIMIC-IV Demo 2.2 -> OMOP CDM 5.4 OBSERVATION_PERIOD
+# Validated by scripts/validate_mapping_specs.py against the DDL, the staging schema and the vocabulary.
+spec: observation_period
+source: mimic_iv_demo
+status: reviewed                    # draft -> reviewed -> implemented -> tested
+version: 1.0.0
+review:                             # first reviewed baseline; any rule change from here bumps the version
+  reviewed_by: project owner
+  reviewed_on: "2026-12-03"
+  approved_decisions: [O-1, O-2, O-3]
+  basis: >-
+    Draft 0.1.0 approved as written. Specs gate (structure, every DDL column has a rule, lineage,
+    the period type concept 32828
+    standard and valid in v5.0 29-AUG-26) recorded in docs/evidence/mapping_specs_mimic_iv_demo.md.
+target: {cdm_version: "5.4", schema: cdm_mimic, table: observation_period}
+grain: >-
+  one row per person with at least one event in the CDM tables written by this ETL (in the demo: every
+  patients.subject_id has admissions)
+source_tables:
+  admissions: [subject_id, admittime, edregtime, dischtime]
+references:
+  - "OHDSI/MIMIC etl/etl/cdm_observation_period.sql @ d209ed37bcc533a69923dfd413fb15d53a6dad58"
+profiling: >-
+  Silver 2026-12-03: admissions 275 rows for 100 subjects (every patient has at least one admission), 0 rows with
+  dischtime before admittime; 1 admission with edregtime after admittime (visit start uses the earlier time).
+
+fields:
+  observation_period_id:
+    from: [admissions.subject_id]
+    rule: person_id (decision O-2)
+  person_id: {rule: "CAST(admissions.subject_id AS integer) (= person.person_id)", from: [admissions.subject_id]}
+  observation_period_start_date:
+    from: [admissions.admittime, admissions.edregtime]
+    rule: MIN(event_start_date) over the person's events (see derived)
+  observation_period_end_date:
+    from: [admissions.dischtime]
+    rule: MAX(event_end_date) over the person's events (see derived)
+  period_type_concept_id:
+    rule: constant (decision O-3)
+    concept: {concept_id: 32828, domain: Type Concept, name_hint: EHR episode record}
+
+derived:
+  events: >-
+    The union of the person's rows in the CDM event tables written by this ETL, with each table's start and end
+    date: VISIT_OCCURRENCE (visit_start_date, visit_end_date) and CONDITION_OCCURRENCE (condition_start_date,
+    condition_end_date). A CDM event table added later (OBSERVATION, PROCEDURE_OCCURRENCE, MEASUREMENT,
+    DRUG_EXPOSURE, DEATH) joins the union in the same release as that table, with a version bump of this spec.
+  event_start_date: start date of an event
+  event_end_date: end date of an event, or its start date when the end date is NULL
+
+decisions:
+  - id: O-1
+    topic: what one observation period covers
+    choice: one period per person, from the earliest to the latest event date (same as the OHDSI reference)
+    why: >-
+      Cohort definitions usually require continuous observation before and after the index date; one period per
+      hospital stay would exclude almost every patient from such criteria. Known limitation, recorded in
+      CDM_SOURCE.source_description and the Week 3 report: MIMIC-IV is a hospital record, so between stays the
+      person is not observed; the absence of records between stays is not evidence that nothing happened.
+    alternative_not_chosen: one period per admission (stricter, but breaks prior-observation criteria)
+  - id: O-2
+    topic: observation_period_id
+    choice: observation_period_id = person_id
+    why: >-
+      Exactly one period per person (O-1), so person_id is a unique, deterministic key: reloads give the same IDs.
+      The OHDSI reference uses FARM_FINGERPRINT(GENERATE_UUID()), which changes on every run.
+  - id: O-3
+    topic: period_type_concept_id
+    choice: 32828 EHR episode record (same as the OHDSI reference)
+    why: the periods are built from hospital episodes (admissions) recorded in the EHR
+    alternative_not_chosen: 32817 EHR (used for visit_type_concept_id)
+
+quality_checks:
+  - observation_period_id unique; one row per person with events (100 in the demo)
+  - observation_period_start_date <= observation_period_end_date
+  - every VISIT_OCCURRENCE and CONDITION_OCCURRENCE row lies within its person's period (0 outside)
+  - persons without any event (no period) counted and reported, not invented
