@@ -74,9 +74,16 @@ Steps 1–4 are manual, once per scan report. The field arrows are generated fro
    **Comment** = its `note`.
 6. **File → Open ETL Specs** → the `_from_specs` file. Double-click a table arrow (the line, not the table
    box) to check the field arrows.
-7. **Generate → ETL Document → Markdown Documents**. Clear the **File name** box and paste the full folder path
-   `D:\enterprise-healthcare-omop-rwe\mappings\rabbit_in_a_hat\mimic_iv_demo_md`, then **Save** (the box keeps the
-   last opened file name otherwise).
+7. **Generate → ETL Document → Markdown Documents** → folder `mappings\rabbit_in_a_hat\mimic_iv_demo_md` → **Save**.
+   The dialog keeps the opened spec's name in **File name**, so the export usually lands in the sub-folder
+   `mimic_iv_demo_md\mimic_iv_demo_etl_from_specs.json.gz\`, which the `*.json.gz` ignore rule hides from Git
+   (seen twice on 2026-12-03, also with the full path pasted). Move it up:
+   ```powershell
+   $sub = 'mappings\rabbit_in_a_hat\mimic_iv_demo_md\mimic_iv_demo_etl_from_specs.json.gz'
+   Move-Item -Force -Path "$sub\*.md" -Destination mappings\rabbit_in_a_hat\mimic_iv_demo_md
+   Move-Item -Force -Path "$sub\md_files\*.png" -Destination mappings\rabbit_in_a_hat\mimic_iv_demo_md\md_files
+   Remove-Item -LiteralPath "$sub\md_files", $sub
+   ```
 8. Remove data values from the export before it is committed:
    `.\.venv\Scripts\python.exe scripts\sanitize_riah_markdown.py mappings\rabbit_in_a_hat\mimic_iv_demo_md`
 
@@ -131,6 +138,12 @@ Result on 2026-12-03 (vocabulary `v5.0 29-AUG-26`), gate PASS:
   domains − 268 extra rows from one-to-many 'Maps to'.
 - 1,474 codes here vs 1,472 distinct `icd_code` in WhiteRabbit: two code strings exist in both ICD9 and ICD10,
   and the vocabulary is part of the key.
+
+### Review (2026-12-03)
+
+The three specs are `reviewed` at version 1.0.0: the project owner approved decisions P-1–P-3, V-1–V-2 and C-1–C-3
+and the held-back reference targets (key `review` in each spec). Any rule change from here bumps the version, and the
+Rabbit-in-a-Hat document is regenerated (section 3, steps 5–8).
 
 ### Result on 2026-12-03 (specs version 0.1.0, status draft)
 

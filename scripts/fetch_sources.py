@@ -26,7 +26,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
 from typing import Any
 
@@ -49,7 +49,7 @@ class FetchError(RuntimeError):
 
 
 def utc_now() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+    return datetime.now(UTC).isoformat(timespec="seconds")
 
 
 def sha256_of(path: Path) -> str:
@@ -61,8 +61,10 @@ def sha256_of(path: Path) -> str:
 
 
 def _open(url: str):
-    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-    return urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS)  # noqa: S310 (https URLs from registry)
+    if not url.lower().startswith("https://"):
+        raise FetchError(f"only https URLs are downloaded: {url}")
+    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})  # noqa: S310 - https checked above
+    return urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS)  # noqa: S310 - https checked above
 
 
 def with_retries(action, description: str):

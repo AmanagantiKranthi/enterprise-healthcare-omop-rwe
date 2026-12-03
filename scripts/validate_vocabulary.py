@@ -185,7 +185,8 @@ def main(argv: list[str] | None = None) -> int:
         f"{' OR '.join(c + ' IS NULL' for c in cols)})::text" for t, n, cols, _ in keys) + ";"
     key_res = {r[0]: (int(r[1]), int(r[2])) for r in rows(key_sql)}
     out += ["## 6. Keys: duplicates and NULLs", "",
-            "| Table | Key | Kind | Duplicate key values | NULL keys | Result |", "| --- | --- | --- | ---: | ---: | --- |"]
+            "| Table | Key | Kind | Duplicate key values | NULL keys | Result |",
+            "| --- | --- | --- | ---: | ---: | --- |"]
     fail6 = 0
     for t, n, cols, kind in keys:
         dup, nul = key_res[n]
@@ -229,7 +230,8 @@ def main(argv: list[str] | None = None) -> int:
         cov_vocabs = spec.get("mapping_coverage_vocabularies", [])
         cov = rows("\nUNION ALL\n".join(
             f"SELECT '{v}', count(*)::text, count(*) FILTER (WHERE EXISTS (SELECT 1 FROM {s}.concept_relationship r "
-            f"WHERE r.concept_id_1 = c.concept_id AND r.relationship_id = 'Maps to' AND r.invalid_reason IS NULL))::text "
+            "WHERE r.concept_id_1 = c.concept_id AND r.relationship_id = 'Maps to' "
+            "AND r.invalid_reason IS NULL))::text "
             f"FROM {s}.concept c WHERE c.vocabulary_id = '{v}' AND c.invalid_reason IS NULL "
             f"AND c.standard_concept IS NULL" for v in cov_vocabs) + ";") if cov_vocabs else []
         ok8 = bad_target == 0 and maps_to == mapped_from
@@ -253,9 +255,10 @@ def main(argv: list[str] | None = None) -> int:
         f"SELECT concept_id::text, vocabulary_id, domain_id, concept_class_id, coalesce(standard_concept, ''), "
         f"coalesce(invalid_reason, '') FROM {s}.concept WHERE concept_id IN (0, {CDM54_VERSION_CONCEPT});")}
     ok9 = "0" in res and str(CDM54_VERSION_CONCEPT) in res
+    version_row = res.get(str(CDM54_VERSION_CONCEPT))
+    version_text = f"present ({'/'.join(version_row[:3])})" if version_row else "MISSING"
     summary.append(("9. Reserved concepts", status(ok9),
-                    f"concept 0 {'present' if '0' in res else 'MISSING'}; {CDM54_VERSION_CONCEPT} "
-                    f"{'present (' + '/'.join(res[str(CDM54_VERSION_CONCEPT)][:3]) + ')' if str(CDM54_VERSION_CONCEPT) in res else 'MISSING'}",
+                    f"concept 0 {'present' if '0' in res else 'MISSING'}; {CDM54_VERSION_CONCEPT} {version_text}",
                     True))
     out += ["## 9. Reserved concepts", "", "| concept_id | Vocabulary | Domain | Class | Standard | Invalid |",
             "| --- | --- | --- | --- | --- | --- |"]

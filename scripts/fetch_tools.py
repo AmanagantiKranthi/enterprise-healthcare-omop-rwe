@@ -34,11 +34,13 @@ def sha256_of(path: Path) -> str:
 
 
 def download(url: str, target: Path, attempts: int = 3) -> None:
+    if not url.lower().startswith("https://"):
+        raise ValueError(f"only https URLs are downloaded: {url}")
     part = target.with_name(target.name + ".part")
     for attempt in range(1, attempts + 1):
         try:
-            request = urllib.request.Request(url, headers={"User-Agent": "enterprise-healthcare-omop-rwe"})
-            with urllib.request.urlopen(request, timeout=60) as response, part.open("wb") as out:
+            request = urllib.request.Request(url, headers={"User-Agent": "enterprise-healthcare-omop-rwe"})  # noqa: S310
+            with urllib.request.urlopen(request, timeout=60) as response, part.open("wb") as out:  # noqa: S310
                 for block in iter(lambda: response.read(1 << 20), b""):
                     out.write(block)
             part.replace(target)

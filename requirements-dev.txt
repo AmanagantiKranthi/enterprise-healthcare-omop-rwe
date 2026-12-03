@@ -1,0 +1,4 @@
+# Development tools, on top of requirements.txt.
+# Install: .\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
+# Lint:    .\.venv\Scripts\python.exe -m ruff check scripts   (settings in pyproject.toml)
+ruff==0.17.6

@@ -2,7 +2,7 @@
 
 ### Reading from diagnoses_icd
 
-Spec config/mappings/mimic_iv_demo/condition_occurrence.yaml v0.2.0 (draft). Grain: one row per diagnoses_icd row and standard target concept whose domain is Condition (an ICD code can map to more than one standard concept)
+Spec config/mappings/mimic_iv_demo/condition_occurrence.yaml v1.0.0 (reviewed). Grain: one row per diagnoses_icd row and standard target concept whose domain is Condition (an ICD code can map to more than one standard concept)
 
 ![](md_files/image4.png)
 
@@ -27,7 +27,7 @@ Spec config/mappings/mimic_iv_demo/condition_occurrence.yaml v0.2.0 (draft). Gra
 
 ### Reading from admissions
 
-Spec config/mappings/mimic_iv_demo/condition_occurrence.yaml v0.2.0 (draft). Grain: one row per diagnoses_icd row and standard target concept whose domain is Condition (an ICD code can map to more than one standard concept)
+Spec config/mappings/mimic_iv_demo/condition_occurrence.yaml v1.0.0 (reviewed). Grain: one row per diagnoses_icd row and standard target concept whose domain is Condition (an ICD code can map to more than one standard concept)
 
 ![](md_files/image5.png)
 

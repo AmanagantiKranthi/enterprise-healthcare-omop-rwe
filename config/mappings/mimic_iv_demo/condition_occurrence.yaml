@@ -1,8 +1,15 @@
 # Source-to-target mapping (STM): MIMIC-IV Demo 2.2 -> OMOP CDM 5.4 CONDITION_OCCURRENCE
 spec: condition_occurrence
 source: mimic_iv_demo
-status: draft
-version: 0.2.0
+status: reviewed
+version: 1.0.0
+review:                             # first reviewed baseline; any rule change from here bumps the version
+  reviewed_by: project owner
+  reviewed_on: "2026-12-03"
+  approved_decisions: [C-1, C-2, C-3]
+  basis: >-
+    Specs gate PASS; data-level mapping rate PASS on OHDSI DataQualityDashboard v2.9.1 thresholds
+    (docs/evidence/mapping_rate_mimic_iv_demo.md).
 target: {cdm_version: "5.4", schema: cdm_mimic, table: condition_occurrence}
 grain: >-
   one row per diagnoses_icd row and standard target concept whose domain is Condition (an ICD code can map
@@ -15,6 +22,8 @@ references:
 profiling: >-
   WhiteRabbit 2026-12-03: diagnoses_icd 4,506 rows, 275 hadm_id, icd_code 1,472 distinct, icd_version 2 values,
   seq_num 39 distinct. Vocabulary: valid ICD10CM concepts with 'Maps to' 99.7%, ICD9CM 99.9%.
+  Data level (scripts/mapping_rate.py, 2026-12-03): source concept 100% of rows, standard target 98.8%;
+  projected condition_occurrence 3,958 rows, 54 (1.36%) with concept_id 0; 776 rows map only outside Condition.
 
 fields:
   condition_occurrence_id:

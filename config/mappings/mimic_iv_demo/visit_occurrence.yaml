@@ -1,8 +1,15 @@
 # Source-to-target mapping (STM): MIMIC-IV Demo 2.2 -> OMOP CDM 5.4 VISIT_OCCURRENCE
 spec: visit_occurrence
 source: mimic_iv_demo
-status: draft
-version: 0.2.0
+status: reviewed
+version: 1.0.0
+review:                             # first reviewed baseline; any rule change from here bumps the version
+  reviewed_by: project owner
+  reviewed_on: "2026-12-03"
+  approved_decisions: [V-1, V-2]
+  basis: >-
+    Specs gate PASS; admitted_from / discharged_to 0 uncovered values. The five OHDSI reference targets for
+    these fields are not Visit-domain concepts in v5.0 29-AUG-26 and stay 0 (reference_candidates, not adopted).
 target: {cdm_version: "5.4", schema: cdm_mimic, table: visit_occurrence}
 grain: one row per src_mimic.admissions.hadm_id (hospital admission)
 source_tables:

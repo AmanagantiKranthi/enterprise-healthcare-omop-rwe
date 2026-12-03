@@ -2,8 +2,15 @@
 # Validated by scripts/validate_mapping_specs.py against the DDL, the staging schema and the vocabulary.
 spec: person
 source: mimic_iv_demo
-status: draft                       # draft -> reviewed -> implemented (Week 3) -> tested
-version: 0.2.0
+status: reviewed                    # draft -> reviewed -> implemented (Week 3) -> tested
+version: 1.0.0
+review:                             # first reviewed baseline; any rule change from here bumps the version
+  reviewed_by: project owner
+  reviewed_on: "2026-12-03"
+  approved_decisions: [P-1, P-2, P-3]
+  basis: >-
+    Specs gate PASS (target columns vs DDL, source fields, lineage, concepts); lookup coverage on the staging
+    data: gender, race, ethnicity 0 uncovered values (docs/evidence/mapping_specs_mimic_iv_demo.md).
 target: {cdm_version: "5.4", schema: cdm_mimic, table: person}
 grain: one row per src_mimic.patients.subject_id
 source_tables:

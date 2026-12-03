@@ -2,7 +2,7 @@
 
 ### Reading from admissions
 
-Spec config/mappings/mimic_iv_demo/person.yaml v0.2.0 (draft). Grain: one row per src_mimic.patients.subject_id
+Spec config/mappings/mimic_iv_demo/person.yaml v1.0.0 (reviewed). Grain: one row per src_mimic.patients.subject_id
 
 ![](md_files/image1.png)
 
@@ -29,7 +29,7 @@ Spec config/mappings/mimic_iv_demo/person.yaml v0.2.0 (draft). Grain: one row pe
 
 ### Reading from patients
 
-Spec config/mappings/mimic_iv_demo/person.yaml v0.2.0 (draft). Grain: one row per src_mimic.patients.subject_id
+Spec config/mappings/mimic_iv_demo/person.yaml v1.0.0 (reviewed). Grain: one row per src_mimic.patients.subject_id
 
 ![](md_files/image2.png)
 

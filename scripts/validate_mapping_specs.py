@@ -117,7 +117,8 @@ def main(argv: list[str] | None = None) -> int:
         bad_src = [f"{t}.{c}" for t, cols in spec.get("source_tables", {}).items() for c in cols
                    if c not in src_cols.get(t, set())]
         declared = {f"{t}.{c}" for t, cols in spec.get("source_tables", {}).items() for c in cols}
-        bad_lookup = [f"{k}: {lk['source']}" for k, lk in spec.get("lookups", {}).items() if lk["source"] not in declared]
+        bad_lookup = [f"{k}: {lk['source']}" for k, lk in spec.get("lookups", {}).items()
+                      if lk["source"] not in declared]
         lineage = [(col, src) for col, f in fields.items() for src in f.get("from", [])]
         bad_from = [f"{col} <- {src}" for col, src in lineage if src not in declared]
         ok3 = not bad_src and not bad_lookup and not bad_from
@@ -174,7 +175,8 @@ def main(argv: list[str] | None = None) -> int:
             counts = {"mapped": 0, "zero": 0, "unknown": 0, "null": 0}
             unknown_values = []
             for value, n in _pg.query_script(
-                    f"SELECT {_pg.check_identifier(field)}, count(*)::text FROM {src_schema}.{_pg.check_identifier(table)} "
+                    f"SELECT {_pg.check_identifier(field)}, count(*)::text "
+                    f"FROM {src_schema}.{_pg.check_identifier(table)} "
                     "GROUP BY 1 ORDER BY 1;"):
                 value = None if value == "\\N" else value
                 kind = covers(lk, value)
@@ -206,7 +208,8 @@ def main(argv: list[str] | None = None) -> int:
                     "| --- | --- | ---: | --- |"] + cand_lines + [""]
         if cov_lines:
             out += ["Lookup coverage on the staging data (rows):", "",
-                    "| Lookup | Source field | Rows | Mapped | 0 by decision | NULL | Not covered | Values not covered | Result |",
+                    "| Lookup | Source field | Rows | Mapped | 0 by decision | NULL | Not covered | Values not covered "
+                    "| Result |",
                     "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |"] + cov_lines + [""]
 
     stamp = datetime.now(UTC).isoformat(timespec="seconds")

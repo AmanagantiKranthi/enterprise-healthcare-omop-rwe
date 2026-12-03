@@ -124,7 +124,8 @@ def write_usagi_input(source: str, schema: str, entry: dict, codes: list[dict]) 
     if spec and unmapped:
         version_of = {v: k for k, v in entry["vocabulary"]["values"].items()}
         t, c, v, title = (_pg.check_identifier(spec[k]) for k in ("table", "code", "version", "title"))
-        for code_value, version, text in _pg.query_script(f"SELECT TRIM({c}), {v}, translate({title}, E'\\t\\r\\n', '   ') FROM {schema}.{t};"):
+        sql = f"SELECT TRIM({c}), {v}, translate({title}, E'\\t\\r\\n', '   ') FROM {schema}.{t};"
+        for code_value, version, text in _pg.query_script(sql):
             names[(version, code_value)] = text
         for u in unmapped:
             u["name"] = names.get((version_of.get(u["vocabulary_id"]), u["code"]), "")
@@ -183,7 +184,8 @@ def main(argv: list[str] | None = None) -> int:
             f"  - `{gate['source_concept_field']}` = 0: {total['target_source_zero_rows']:,} of "
             f"{total['target_rows']:,} rows, {zero_src:.2f}% (threshold {gate['source_max_percent_zero']}%)",
             f"- Codes matching more than one source concept: {total['ambiguous_codes']} "
-            f"({total['ambiguous_rows']:,} rows){' (WARN: the join would duplicate these rows)' if total['ambiguous_codes'] else ''}",
+            f"({total['ambiguous_rows']:,} rows)"
+            + (" (WARN: the join would duplicate these rows)" if total["ambiguous_codes"] else ""),
             f"- Unmapped codes written to the local Usagi input: {unmapped} "
             f"(`{usagi.relative_to(REPO_ROOT).as_posix()}`, git-ignored)", "",
             "| Vocabulary | Rows | Codes | Source concept found (rows / codes) | Standard target (rows / codes) | "
@@ -192,7 +194,8 @@ def main(argv: list[str] | None = None) -> int:
             "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"]
         for name, a in [*by_vocab.items(), ("**Total**", total)]:
             md.append(
-                f"| {name} | {a['rows']:,} | {a['codes']:,} | {pct(a['src_rows'], a['rows'])} / {pct(a['src_codes'], a['codes'])} "
+                f"| {name} | {a['rows']:,} | {a['codes']:,} "
+                f"| {pct(a['src_rows'], a['rows'])} / {pct(a['src_codes'], a['codes'])} "
                 f"| {pct(a['mapped_rows'], a['rows'])} / {pct(a['mapped_codes'], a['codes'])} "
                 f"| {pct(a['domain_rows'], a['rows'])} / {pct(a['domain_codes'], a['codes'])} "
                 f"| {a['other_only_rows']:,} / {a['other_only_codes']:,} | {a['one_to_many_codes']:,} "
@@ -203,8 +206,9 @@ def main(argv: list[str] | None = None) -> int:
         md.append("")
         print(f"{'PASS' if ok else 'FAIL'}  {entry['name']:<14} rows {total['rows']:,}  codes {total['codes']:,}  "
               f"standard target {pct(total['mapped_rows'], total['rows'])} of rows  projected {target} "
-              f"{total['target_rows']:,} rows: concept_id 0 {zero_std:.2f}% (max {gate['standard_max_percent_zero']}%), "
-              f"source_concept_id 0 {zero_src:.2f}% (max {gate['source_max_percent_zero']}%)  unmapped codes {unmapped}")
+              f"{total['target_rows']:,} rows: concept_id 0 {zero_std:.2f}% "
+              f"(max {gate['standard_max_percent_zero']}%), source_concept_id 0 {zero_src:.2f}% "
+              f"(max {gate['source_max_percent_zero']}%)  unmapped codes {unmapped}")
     evidence = EVIDENCE_DIR / f"mapping_rate_{args.source}.md"
     evidence.parent.mkdir(parents=True, exist_ok=True)
     with evidence.open("w", encoding="utf-8", newline="\n") as handle:

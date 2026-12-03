@@ -29,7 +29,7 @@ import argparse
 import re
 import sys
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 import yaml
@@ -83,7 +83,7 @@ def log(step: str, schema: str, action: str, statements: int, seconds: float, de
             encoding="utf-8",
             newline="\n",
         )
-    stamp = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    stamp = datetime.now(UTC).isoformat(timespec="seconds")
     detail = detail.replace("|", "/").replace("\n", " ")[:300]
     with LOG.open("a", encoding="utf-8", newline="\n") as handle:
         handle.write(f"| {stamp} | {step} | {schema} | {action} | {statements} | {seconds:.2f} | {detail} |\n")
@@ -163,7 +163,8 @@ def run_step(step: str, schema: str, fk_policy: str = "strict") -> bool:
     after = existing_names(step, schema) & expected
     ok = after == expected
     status = "OK" if ok else "FAIL"
-    print(f"{status:<8} {step:<13} {schema:<16} {len(after)}/{len(expected)} objects, {statements} statements, {seconds:.2f}s")
+    print(f"{status:<8} {step:<13} {schema:<16} {len(after)}/{len(expected)} objects, "
+          f"{statements} statements, {seconds:.2f}s")
     log(step, schema, "ran" if ok else "FAILED (verification)", statements, seconds,
         f"{len(after)}/{len(expected)} objects present" + (" (created NOT VALID)" if not_valid else ""))
     if ok and not_valid:
@@ -195,7 +196,8 @@ def main(argv: list[str] | None = None) -> int:
         present = {r[0] for r in _pg.query("SELECT nspname FROM pg_namespace")}
         missing = sorted(set(config) - present)
         ok = result.returncode == 0 and not missing
-        print(f"{'OK' if ok else 'FAIL':<8} schemas       {len(config) - len(missing)}/{len(config)} schemas present, {seconds:.2f}s")
+        print(f"{'OK' if ok else 'FAIL':<8} schemas       {len(config) - len(missing)}/{len(config)} schemas present, "
+              f"{seconds:.2f}s")
         if result.returncode != 0:
             print(result.stderr.strip())
         log("schemas", "all", "ran" if ok else "FAILED", len(config) * 2, seconds,

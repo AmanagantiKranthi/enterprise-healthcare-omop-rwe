@@ -8,11 +8,19 @@ license = { text = "Apache-2.0" }
 requires-python = ">=3.11,<3.13"
 
 [tool.ruff]
-line-length = 100
+# 120: SQL fragments and evidence-table f-strings stay readable on one line (decided 2026-12-03, Week 2 lint pass).
+line-length = 120
 target-version = "py311"
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "S"]
+
+[tool.ruff.lint.per-file-ignores]
+# S608: these scripts build SQL from identifiers checked by _pg.check_identifier / ident() / IDENT (letters, digits,
+# underscore) or from module constants, and quote config values with literal(); nothing comes from a user at run time.
+"scripts/{apply_cdm_ddl,check_cms_sample,load_reference_cdm,load_staging,load_vocabulary,mapping_rate,validate_mapping_specs,validate_reference_cdm,validate_vocabulary}.py" = ["S608"]
+# S603: psql, docker and java are started with argument lists (no shell); arguments are validated identifiers or paths.
+"scripts/{_pg,run_whiterabbit}.py" = ["S603"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
