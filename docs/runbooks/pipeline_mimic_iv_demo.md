@@ -19,6 +19,7 @@ order. Every step writes an evidence file under `docs/evidence/` and the next st
 | Spark image | `docker compose -f docker/compose.yaml --profile spark build spark` | `docs/evidence/spark_smoke_test.md` |
 | OHDSI R image | `docker compose -f docker/compose.yaml --profile hades build hades` | build ends with the DataQualityDashboard version check |
 | Credentials | git-ignored `.env` (`scripts/init_env.py`), passed to both containers by `env_file` | never printed or committed |
+| Console encoding (when a script's output is redirected to a file) | `$env:PYTHONUTF8 = '1'` in the session: the scripts print `→`, which Windows' cp1252 cannot encode (Week 4: `custom_mappings.py` failed after writing its outputs) | no `UnicodeEncodeError` |
 
 ## Run order
 
