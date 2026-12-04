@@ -237,6 +237,682 @@ sources:
           - {columns: [hadm_id], table: admissions}
           - {columns: [hadm_id, subject_id], table: admissions}
 
+  # CMS 2008-2010 DE-SynPUF Sample 1 (Phase C). Column names and types follow the DE-SynPUF data user document
+  # (CMS, 2013) and the ETL-CMS record layouts (python_etl/constants.py @ 30dc509): codes (ICD-9-CM, HCPCS, NDC,
+  # NPI, provider and tax numbers) stay text so leading zeros survive; dates are yyyyMMdd; amounts are decimals.
+  # Profiled 2026-12-04 on Sample 1 before this contract was written (DuckDB, local only): every typed value parses;
+  # keys are unique (beneficiary per year, claim + segment, carrier claim, PDE); carrier files A and B share no
+  # claim; every claim's person is in a beneficiary file. Claims without a from date (inpatient 68, outpatient 11,253)
+  # are kept with a warning (1.4% of outpatient would exceed max_quarantine_rate): ETL-CMS skips them, and so do the
+  # OMOP specs. Claims are not checked against a beneficiary file here (a person can be in any of the three years);
+  # the OMOP build checks that every claim's person exists.
+  cms_desynpuf_sample1:
+    timestamp_format: "yyyyMMdd HH:mm:ss"   # unused: the files have no timestamps
+    date_format: "yyyyMMdd"
+    max_quarantine_rate: 0.01
+    tables: &cms_tables
+      beneficiary_summary_2008:
+        columns:
+          desynpuf_id: string
+          bene_birth_dt: date
+          bene_death_dt: date
+          bene_sex_ident_cd: smallint
+          bene_race_cd: smallint
+          bene_esrd_ind: string
+          sp_state_code: smallint
+          bene_county_cd: int
+          bene_hi_cvrage_tot_mons: smallint
+          bene_smi_cvrage_tot_mons: smallint
+          bene_hmo_cvrage_tot_mons: smallint
+          plan_cvrg_mos_num: smallint
+          sp_alzhdmta: smallint
+          sp_chf: smallint
+          sp_chrnkidn: smallint
+          sp_cncr: smallint
+          sp_copd: smallint
+          sp_depressn: smallint
+          sp_diabetes: smallint
+          sp_ischmcht: smallint
+          sp_osteoprs: smallint
+          sp_ra_oa: smallint
+          sp_strketia: smallint
+          medreimb_ip: double
+          benres_ip: double
+          pppymt_ip: double
+          medreimb_op: double
+          benres_op: double
+          pppymt_op: double
+          medreimb_car: double
+          benres_car: double
+          pppymt_car: double
+        required: [desynpuf_id, bene_birth_dt, bene_sex_ident_cd]
+        key: [desynpuf_id]
+        rules:
+          - {id: BEN-W1, severity: warn, check: "bene_sex_ident_cd IN (1, 2)", note: "1 male, 2 female"}
+          - {id: BEN-W2, severity: warn, check: "bene_race_cd IN (1, 2, 3, 5)",
+             note: "DE-SynPUF codebook: 1 white, 2 black, 3 others, 5 Hispanic"}
+          - {id: BEN-W3, severity: warn, check: "bene_death_dt >= bene_birth_dt", note: "death before birth"}
+          - {id: BEN-W4, severity: warn, check: "bene_death_dt BETWEEN DATE '2008-01-01' AND DATE '2008-12-31'",
+             note: "a death in the 2008 file is a 2008 death"}
+          - {id: BEN-W5, severity: warn, check: "bene_esrd_ind IN ('0', 'Y')", note: "end-stage renal disease flag"}
+          - {id: BEN-W6, severity: warn,
+             check: "greatest(bene_hi_cvrage_tot_mons, bene_smi_cvrage_tot_mons, bene_hmo_cvrage_tot_mons, plan_cvrg_mos_num) <= 12 AND least(bene_hi_cvrage_tot_mons, bene_smi_cvrage_tot_mons, bene_hmo_cvrage_tot_mons, plan_cvrg_mos_num) >= 0",
+             note: "coverage months of one year: 0 to 12"}
+
+      beneficiary_summary_2009:
+        columns:
+          desynpuf_id: string
+          bene_birth_dt: date
+          bene_death_dt: date
+          bene_sex_ident_cd: smallint
+          bene_race_cd: smallint
+          bene_esrd_ind: string
+          sp_state_code: smallint
+          bene_county_cd: int
+          bene_hi_cvrage_tot_mons: smallint
+          bene_smi_cvrage_tot_mons: smallint
+          bene_hmo_cvrage_tot_mons: smallint
+          plan_cvrg_mos_num: smallint
+          sp_alzhdmta: smallint
+          sp_chf: smallint
+          sp_chrnkidn: smallint
+          sp_cncr: smallint
+          sp_copd: smallint
+          sp_depressn: smallint
+          sp_diabetes: smallint
+          sp_ischmcht: smallint
+          sp_osteoprs: smallint
+          sp_ra_oa: smallint
+          sp_strketia: smallint
+          medreimb_ip: double
+          benres_ip: double
+          pppymt_ip: double
+          medreimb_op: double
+          benres_op: double
+          pppymt_op: double
+          medreimb_car: double
+          benres_car: double
+          pppymt_car: double
+        required: [desynpuf_id, bene_birth_dt, bene_sex_ident_cd]
+        key: [desynpuf_id]
+        rules:
+          - {id: BEN-W1, severity: warn, check: "bene_sex_ident_cd IN (1, 2)", note: "1 male, 2 female"}
+          - {id: BEN-W2, severity: warn, check: "bene_race_cd IN (1, 2, 3, 5)",
+             note: "DE-SynPUF codebook: 1 white, 2 black, 3 others, 5 Hispanic"}
+          - {id: BEN-W3, severity: warn, check: "bene_death_dt >= bene_birth_dt", note: "death before birth"}
+          - {id: BEN-W4, severity: warn, check: "bene_death_dt BETWEEN DATE '2009-01-01' AND DATE '2009-12-31'",
+             note: "a death in the 2009 file is a 2009 death"}
+          - {id: BEN-W5, severity: warn, check: "bene_esrd_ind IN ('0', 'Y')", note: "end-stage renal disease flag"}
+          - {id: BEN-W6, severity: warn,
+             check: "greatest(bene_hi_cvrage_tot_mons, bene_smi_cvrage_tot_mons, bene_hmo_cvrage_tot_mons, plan_cvrg_mos_num) <= 12 AND least(bene_hi_cvrage_tot_mons, bene_smi_cvrage_tot_mons, bene_hmo_cvrage_tot_mons, plan_cvrg_mos_num) >= 0",
+             note: "coverage months of one year: 0 to 12"}
+
+      beneficiary_summary_2010:
+        columns:
+          desynpuf_id: string
+          bene_birth_dt: date
+          bene_death_dt: date
+          bene_sex_ident_cd: smallint
+          bene_race_cd: smallint
+          bene_esrd_ind: string
+          sp_state_code: smallint
+          bene_county_cd: int
+          bene_hi_cvrage_tot_mons: smallint
+          bene_smi_cvrage_tot_mons: smallint
+          bene_hmo_cvrage_tot_mons: smallint
+          plan_cvrg_mos_num: smallint
+          sp_alzhdmta: smallint
+          sp_chf: smallint
+          sp_chrnkidn: smallint
+          sp_cncr: smallint
+          sp_copd: smallint
+          sp_depressn: smallint
+          sp_diabetes: smallint
+          sp_ischmcht: smallint
+          sp_osteoprs: smallint
+          sp_ra_oa: smallint
+          sp_strketia: smallint
+          medreimb_ip: double
+          benres_ip: double
+          pppymt_ip: double
+          medreimb_op: double
+          benres_op: double
+          pppymt_op: double
+          medreimb_car: double
+          benres_car: double
+          pppymt_car: double
+        required: [desynpuf_id, bene_birth_dt, bene_sex_ident_cd]
+        key: [desynpuf_id]
+        rules:
+          - {id: BEN-W1, severity: warn, check: "bene_sex_ident_cd IN (1, 2)", note: "1 male, 2 female"}
+          - {id: BEN-W2, severity: warn, check: "bene_race_cd IN (1, 2, 3, 5)",
+             note: "DE-SynPUF codebook: 1 white, 2 black, 3 others, 5 Hispanic"}
+          - {id: BEN-W3, severity: warn, check: "bene_death_dt >= bene_birth_dt", note: "death before birth"}
+          - {id: BEN-W4, severity: warn, check: "bene_death_dt BETWEEN DATE '2010-01-01' AND DATE '2010-12-31'",
+             note: "a death in the 2010 file is a 2010 death"}
+          - {id: BEN-W5, severity: warn, check: "bene_esrd_ind IN ('0', 'Y')", note: "end-stage renal disease flag"}
+          - {id: BEN-W6, severity: warn,
+             check: "greatest(bene_hi_cvrage_tot_mons, bene_smi_cvrage_tot_mons, bene_hmo_cvrage_tot_mons, plan_cvrg_mos_num) <= 12 AND least(bene_hi_cvrage_tot_mons, bene_smi_cvrage_tot_mons, bene_hmo_cvrage_tot_mons, plan_cvrg_mos_num) >= 0",
+             note: "coverage months of one year: 0 to 12"}
+
+      inpatient_claims:
+        columns:
+          desynpuf_id: string
+          clm_id: bigint
+          segment: smallint
+          clm_from_dt: date
+          clm_thru_dt: date
+          prvdr_num: string
+          clm_pmt_amt: double
+          nch_prmry_pyr_clm_pd_amt: double
+          at_physn_npi: string
+          op_physn_npi: string
+          ot_physn_npi: string
+          clm_admsn_dt: date
+          admtng_icd9_dgns_cd: string
+          clm_pass_thru_per_diem_amt: double
+          nch_bene_ip_ddctbl_amt: double
+          nch_bene_pta_coinsrnc_lblty_am: double
+          nch_bene_blood_ddctbl_lblty_am: double
+          clm_utlztn_day_cnt: int
+          nch_bene_dschrg_dt: date
+          clm_drg_cd: string
+          icd9_dgns_cd_1: string
+          icd9_dgns_cd_2: string
+          icd9_dgns_cd_3: string
+          icd9_dgns_cd_4: string
+          icd9_dgns_cd_5: string
+          icd9_dgns_cd_6: string
+          icd9_dgns_cd_7: string
+          icd9_dgns_cd_8: string
+          icd9_dgns_cd_9: string
+          icd9_dgns_cd_10: string
+          icd9_prcdr_cd_1: string
+          icd9_prcdr_cd_2: string
+          icd9_prcdr_cd_3: string
+          icd9_prcdr_cd_4: string
+          icd9_prcdr_cd_5: string
+          icd9_prcdr_cd_6: string
+          hcpcs_cd_1: string
+          hcpcs_cd_2: string
+          hcpcs_cd_3: string
+          hcpcs_cd_4: string
+          hcpcs_cd_5: string
+          hcpcs_cd_6: string
+          hcpcs_cd_7: string
+          hcpcs_cd_8: string
+          hcpcs_cd_9: string
+          hcpcs_cd_10: string
+          hcpcs_cd_11: string
+          hcpcs_cd_12: string
+          hcpcs_cd_13: string
+          hcpcs_cd_14: string
+          hcpcs_cd_15: string
+          hcpcs_cd_16: string
+          hcpcs_cd_17: string
+          hcpcs_cd_18: string
+          hcpcs_cd_19: string
+          hcpcs_cd_20: string
+          hcpcs_cd_21: string
+          hcpcs_cd_22: string
+          hcpcs_cd_23: string
+          hcpcs_cd_24: string
+          hcpcs_cd_25: string
+          hcpcs_cd_26: string
+          hcpcs_cd_27: string
+          hcpcs_cd_28: string
+          hcpcs_cd_29: string
+          hcpcs_cd_30: string
+          hcpcs_cd_31: string
+          hcpcs_cd_32: string
+          hcpcs_cd_33: string
+          hcpcs_cd_34: string
+          hcpcs_cd_35: string
+          hcpcs_cd_36: string
+          hcpcs_cd_37: string
+          hcpcs_cd_38: string
+          hcpcs_cd_39: string
+          hcpcs_cd_40: string
+          hcpcs_cd_41: string
+          hcpcs_cd_42: string
+          hcpcs_cd_43: string
+          hcpcs_cd_44: string
+          hcpcs_cd_45: string
+        required: [desynpuf_id, clm_id, segment]
+        key: [clm_id, segment]
+        rules:
+          - {id: CLM-1, severity: quarantine, check: "clm_thru_dt >= clm_from_dt",
+             note: "a claim cannot end before it starts (OMOP visit_end_date >= visit_start_date)"}
+          - {id: CLM-W1, severity: warn, check: "clm_from_dt IS NOT NULL",
+             note: "no from date: ETL-CMS skips the claim (process_*_records); kept here, excluded by the OMOP specs"}
+          - {id: CLM-W2, severity: warn, check: "clm_from_dt >= DATE '2008-01-01'",
+             note: "claim starts before the 2008-2010 data period (claims crossing from late 2007)"}
+          - {id: IP-W1, severity: warn, check: "nch_bene_dschrg_dt >= clm_admsn_dt",
+             note: "discharge before admission"}
+          - {id: IP-W2, severity: warn, check: "clm_admsn_dt = clm_from_dt",
+             note: "admission date differs from the claim from date (input to the visit start rule)"}
+
+      outpatient_claims:
+        columns:
+          desynpuf_id: string
+          clm_id: bigint
+          segment: smallint
+          clm_from_dt: date
+          clm_thru_dt: date
+          prvdr_num: string
+          clm_pmt_amt: double
+          nch_prmry_pyr_clm_pd_amt: double
+          at_physn_npi: string
+          op_physn_npi: string
+          ot_physn_npi: string
+          nch_bene_blood_ddctbl_lblty_am: double
+          icd9_dgns_cd_1: string
+          icd9_dgns_cd_2: string
+          icd9_dgns_cd_3: string
+          icd9_dgns_cd_4: string
+          icd9_dgns_cd_5: string
+          icd9_dgns_cd_6: string
+          icd9_dgns_cd_7: string
+          icd9_dgns_cd_8: string
+          icd9_dgns_cd_9: string
+          icd9_dgns_cd_10: string
+          icd9_prcdr_cd_1: string
+          icd9_prcdr_cd_2: string
+          icd9_prcdr_cd_3: string
+          icd9_prcdr_cd_4: string
+          icd9_prcdr_cd_5: string
+          icd9_prcdr_cd_6: string
+          nch_bene_ptb_ddctbl_amt: double
+          nch_bene_ptb_coinsrnc_amt: double
+          admtng_icd9_dgns_cd: string
+          hcpcs_cd_1: string
+          hcpcs_cd_2: string
+          hcpcs_cd_3: string
+          hcpcs_cd_4: string
+          hcpcs_cd_5: string
+          hcpcs_cd_6: string
+          hcpcs_cd_7: string
+          hcpcs_cd_8: string
+          hcpcs_cd_9: string
+          hcpcs_cd_10: string
+          hcpcs_cd_11: string
+          hcpcs_cd_12: string
+          hcpcs_cd_13: string
+          hcpcs_cd_14: string
+          hcpcs_cd_15: string
+          hcpcs_cd_16: string
+          hcpcs_cd_17: string
+          hcpcs_cd_18: string
+          hcpcs_cd_19: string
+          hcpcs_cd_20: string
+          hcpcs_cd_21: string
+          hcpcs_cd_22: string
+          hcpcs_cd_23: string
+          hcpcs_cd_24: string
+          hcpcs_cd_25: string
+          hcpcs_cd_26: string
+          hcpcs_cd_27: string
+          hcpcs_cd_28: string
+          hcpcs_cd_29: string
+          hcpcs_cd_30: string
+          hcpcs_cd_31: string
+          hcpcs_cd_32: string
+          hcpcs_cd_33: string
+          hcpcs_cd_34: string
+          hcpcs_cd_35: string
+          hcpcs_cd_36: string
+          hcpcs_cd_37: string
+          hcpcs_cd_38: string
+          hcpcs_cd_39: string
+          hcpcs_cd_40: string
+          hcpcs_cd_41: string
+          hcpcs_cd_42: string
+          hcpcs_cd_43: string
+          hcpcs_cd_44: string
+          hcpcs_cd_45: string
+        required: [desynpuf_id, clm_id, segment]
+        key: [clm_id, segment]
+        rules:
+          - {id: CLM-1, severity: quarantine, check: "clm_thru_dt >= clm_from_dt",
+             note: "a claim cannot end before it starts (OMOP visit_end_date >= visit_start_date)"}
+          - {id: CLM-W1, severity: warn, check: "clm_from_dt IS NOT NULL",
+             note: "no from date: ETL-CMS skips the claim (process_*_records); kept here, excluded by the OMOP specs"}
+          - {id: CLM-W2, severity: warn, check: "clm_from_dt >= DATE '2008-01-01'",
+             note: "claim starts before the 2008-2010 data period (claims crossing from late 2007)"}
+
+      carrier_claims_a:
+        columns:
+          desynpuf_id: string
+          clm_id: bigint
+          clm_from_dt: date
+          clm_thru_dt: date
+          icd9_dgns_cd_1: string
+          icd9_dgns_cd_2: string
+          icd9_dgns_cd_3: string
+          icd9_dgns_cd_4: string
+          icd9_dgns_cd_5: string
+          icd9_dgns_cd_6: string
+          icd9_dgns_cd_7: string
+          icd9_dgns_cd_8: string
+          prf_physn_npi_1: string
+          prf_physn_npi_2: string
+          prf_physn_npi_3: string
+          prf_physn_npi_4: string
+          prf_physn_npi_5: string
+          prf_physn_npi_6: string
+          prf_physn_npi_7: string
+          prf_physn_npi_8: string
+          prf_physn_npi_9: string
+          prf_physn_npi_10: string
+          prf_physn_npi_11: string
+          prf_physn_npi_12: string
+          prf_physn_npi_13: string
+          tax_num_1: string
+          tax_num_2: string
+          tax_num_3: string
+          tax_num_4: string
+          tax_num_5: string
+          tax_num_6: string
+          tax_num_7: string
+          tax_num_8: string
+          tax_num_9: string
+          tax_num_10: string
+          tax_num_11: string
+          tax_num_12: string
+          tax_num_13: string
+          hcpcs_cd_1: string
+          hcpcs_cd_2: string
+          hcpcs_cd_3: string
+          hcpcs_cd_4: string
+          hcpcs_cd_5: string
+          hcpcs_cd_6: string
+          hcpcs_cd_7: string
+          hcpcs_cd_8: string
+          hcpcs_cd_9: string
+          hcpcs_cd_10: string
+          hcpcs_cd_11: string
+          hcpcs_cd_12: string
+          hcpcs_cd_13: string
+          line_nch_pmt_amt_1: double
+          line_nch_pmt_amt_2: double
+          line_nch_pmt_amt_3: double
+          line_nch_pmt_amt_4: double
+          line_nch_pmt_amt_5: double
+          line_nch_pmt_amt_6: double
+          line_nch_pmt_amt_7: double
+          line_nch_pmt_amt_8: double
+          line_nch_pmt_amt_9: double
+          line_nch_pmt_amt_10: double
+          line_nch_pmt_amt_11: double
+          line_nch_pmt_amt_12: double
+          line_nch_pmt_amt_13: double
+          line_bene_ptb_ddctbl_amt_1: double
+          line_bene_ptb_ddctbl_amt_2: double
+          line_bene_ptb_ddctbl_amt_3: double
+          line_bene_ptb_ddctbl_amt_4: double
+          line_bene_ptb_ddctbl_amt_5: double
+          line_bene_ptb_ddctbl_amt_6: double
+          line_bene_ptb_ddctbl_amt_7: double
+          line_bene_ptb_ddctbl_amt_8: double
+          line_bene_ptb_ddctbl_amt_9: double
+          line_bene_ptb_ddctbl_amt_10: double
+          line_bene_ptb_ddctbl_amt_11: double
+          line_bene_ptb_ddctbl_amt_12: double
+          line_bene_ptb_ddctbl_amt_13: double
+          line_bene_prmry_pyr_pd_amt_1: double
+          line_bene_prmry_pyr_pd_amt_2: double
+          line_bene_prmry_pyr_pd_amt_3: double
+          line_bene_prmry_pyr_pd_amt_4: double
+          line_bene_prmry_pyr_pd_amt_5: double
+          line_bene_prmry_pyr_pd_amt_6: double
+          line_bene_prmry_pyr_pd_amt_7: double
+          line_bene_prmry_pyr_pd_amt_8: double
+          line_bene_prmry_pyr_pd_amt_9: double
+          line_bene_prmry_pyr_pd_amt_10: double
+          line_bene_prmry_pyr_pd_amt_11: double
+          line_bene_prmry_pyr_pd_amt_12: double
+          line_bene_prmry_pyr_pd_amt_13: double
+          line_coinsrnc_amt_1: double
+          line_coinsrnc_amt_2: double
+          line_coinsrnc_amt_3: double
+          line_coinsrnc_amt_4: double
+          line_coinsrnc_amt_5: double
+          line_coinsrnc_amt_6: double
+          line_coinsrnc_amt_7: double
+          line_coinsrnc_amt_8: double
+          line_coinsrnc_amt_9: double
+          line_coinsrnc_amt_10: double
+          line_coinsrnc_amt_11: double
+          line_coinsrnc_amt_12: double
+          line_coinsrnc_amt_13: double
+          line_alowd_chrg_amt_1: double
+          line_alowd_chrg_amt_2: double
+          line_alowd_chrg_amt_3: double
+          line_alowd_chrg_amt_4: double
+          line_alowd_chrg_amt_5: double
+          line_alowd_chrg_amt_6: double
+          line_alowd_chrg_amt_7: double
+          line_alowd_chrg_amt_8: double
+          line_alowd_chrg_amt_9: double
+          line_alowd_chrg_amt_10: double
+          line_alowd_chrg_amt_11: double
+          line_alowd_chrg_amt_12: double
+          line_alowd_chrg_amt_13: double
+          line_prcsg_ind_cd_1: string
+          line_prcsg_ind_cd_2: string
+          line_prcsg_ind_cd_3: string
+          line_prcsg_ind_cd_4: string
+          line_prcsg_ind_cd_5: string
+          line_prcsg_ind_cd_6: string
+          line_prcsg_ind_cd_7: string
+          line_prcsg_ind_cd_8: string
+          line_prcsg_ind_cd_9: string
+          line_prcsg_ind_cd_10: string
+          line_prcsg_ind_cd_11: string
+          line_prcsg_ind_cd_12: string
+          line_prcsg_ind_cd_13: string
+          line_icd9_dgns_cd_1: string
+          line_icd9_dgns_cd_2: string
+          line_icd9_dgns_cd_3: string
+          line_icd9_dgns_cd_4: string
+          line_icd9_dgns_cd_5: string
+          line_icd9_dgns_cd_6: string
+          line_icd9_dgns_cd_7: string
+          line_icd9_dgns_cd_8: string
+          line_icd9_dgns_cd_9: string
+          line_icd9_dgns_cd_10: string
+          line_icd9_dgns_cd_11: string
+          line_icd9_dgns_cd_12: string
+          line_icd9_dgns_cd_13: string
+        required: [desynpuf_id, clm_id]
+        key: [clm_id]
+        rules:
+          - {id: CLM-1, severity: quarantine, check: "clm_thru_dt >= clm_from_dt",
+             note: "a claim cannot end before it starts (OMOP visit_end_date >= visit_start_date)"}
+          - {id: CLM-W1, severity: warn, check: "clm_from_dt IS NOT NULL",
+             note: "no from date: ETL-CMS skips the claim (process_*_records); kept here, excluded by the OMOP specs"}
+          - {id: CLM-W2, severity: warn, check: "clm_from_dt >= DATE '2008-01-01'",
+             note: "claim starts before the 2008-2010 data period (claims crossing from late 2007)"}
+
+      carrier_claims_b:
+        columns:
+          desynpuf_id: string
+          clm_id: bigint
+          clm_from_dt: date
+          clm_thru_dt: date
+          icd9_dgns_cd_1: string
+          icd9_dgns_cd_2: string
+          icd9_dgns_cd_3: string
+          icd9_dgns_cd_4: string
+          icd9_dgns_cd_5: string
+          icd9_dgns_cd_6: string
+          icd9_dgns_cd_7: string
+          icd9_dgns_cd_8: string
+          prf_physn_npi_1: string
+          prf_physn_npi_2: string
+          prf_physn_npi_3: string
+          prf_physn_npi_4: string
+          prf_physn_npi_5: string
+          prf_physn_npi_6: string
+          prf_physn_npi_7: string
+          prf_physn_npi_8: string
+          prf_physn_npi_9: string
+          prf_physn_npi_10: string
+          prf_physn_npi_11: string
+          prf_physn_npi_12: string
+          prf_physn_npi_13: string
+          tax_num_1: string
+          tax_num_2: string
+          tax_num_3: string
+          tax_num_4: string
+          tax_num_5: string
+          tax_num_6: string
+          tax_num_7: string
+          tax_num_8: string
+          tax_num_9: string
+          tax_num_10: string
+          tax_num_11: string
+          tax_num_12: string
+          tax_num_13: string
+          hcpcs_cd_1: string
+          hcpcs_cd_2: string
+          hcpcs_cd_3: string
+          hcpcs_cd_4: string
+          hcpcs_cd_5: string
+          hcpcs_cd_6: string
+          hcpcs_cd_7: string
+          hcpcs_cd_8: string
+          hcpcs_cd_9: string
+          hcpcs_cd_10: string
+          hcpcs_cd_11: string
+          hcpcs_cd_12: string
+          hcpcs_cd_13: string
+          line_nch_pmt_amt_1: double
+          line_nch_pmt_amt_2: double
+          line_nch_pmt_amt_3: double
+          line_nch_pmt_amt_4: double
+          line_nch_pmt_amt_5: double
+          line_nch_pmt_amt_6: double
+          line_nch_pmt_amt_7: double
+          line_nch_pmt_amt_8: double
+          line_nch_pmt_amt_9: double
+          line_nch_pmt_amt_10: double
+          line_nch_pmt_amt_11: double
+          line_nch_pmt_amt_12: double
+          line_nch_pmt_amt_13: double
+          line_bene_ptb_ddctbl_amt_1: double
+          line_bene_ptb_ddctbl_amt_2: double
+          line_bene_ptb_ddctbl_amt_3: double
+          line_bene_ptb_ddctbl_amt_4: double
+          line_bene_ptb_ddctbl_amt_5: double
+          line_bene_ptb_ddctbl_amt_6: double
+          line_bene_ptb_ddctbl_amt_7: double
+          line_bene_ptb_ddctbl_amt_8: double
+          line_bene_ptb_ddctbl_amt_9: double
+          line_bene_ptb_ddctbl_amt_10: double
+          line_bene_ptb_ddctbl_amt_11: double
+          line_bene_ptb_ddctbl_amt_12: double
+          line_bene_ptb_ddctbl_amt_13: double
+          line_bene_prmry_pyr_pd_amt_1: double
+          line_bene_prmry_pyr_pd_amt_2: double
+          line_bene_prmry_pyr_pd_amt_3: double
+          line_bene_prmry_pyr_pd_amt_4: double
+          line_bene_prmry_pyr_pd_amt_5: double
+          line_bene_prmry_pyr_pd_amt_6: double
+          line_bene_prmry_pyr_pd_amt_7: double
+          line_bene_prmry_pyr_pd_amt_8: double
+          line_bene_prmry_pyr_pd_amt_9: double
+          line_bene_prmry_pyr_pd_amt_10: double
+          line_bene_prmry_pyr_pd_amt_11: double
+          line_bene_prmry_pyr_pd_amt_12: double
+          line_bene_prmry_pyr_pd_amt_13: double
+          line_coinsrnc_amt_1: double
+          line_coinsrnc_amt_2: double
+          line_coinsrnc_amt_3: double
+          line_coinsrnc_amt_4: double
+          line_coinsrnc_amt_5: double
+          line_coinsrnc_amt_6: double
+          line_coinsrnc_amt_7: double
+          line_coinsrnc_amt_8: double
+          line_coinsrnc_amt_9: double
+          line_coinsrnc_amt_10: double
+          line_coinsrnc_amt_11: double
+          line_coinsrnc_amt_12: double
+          line_coinsrnc_amt_13: double
+          line_alowd_chrg_amt_1: double
+          line_alowd_chrg_amt_2: double
+          line_alowd_chrg_amt_3: double
+          line_alowd_chrg_amt_4: double
+          line_alowd_chrg_amt_5: double
+          line_alowd_chrg_amt_6: double
+          line_alowd_chrg_amt_7: double
+          line_alowd_chrg_amt_8: double
+          line_alowd_chrg_amt_9: double
+          line_alowd_chrg_amt_10: double
+          line_alowd_chrg_amt_11: double
+          line_alowd_chrg_amt_12: double
+          line_alowd_chrg_amt_13: double
+          line_prcsg_ind_cd_1: string
+          line_prcsg_ind_cd_2: string
+          line_prcsg_ind_cd_3: string
+          line_prcsg_ind_cd_4: string
+          line_prcsg_ind_cd_5: string
+          line_prcsg_ind_cd_6: string
+          line_prcsg_ind_cd_7: string
+          line_prcsg_ind_cd_8: string
+          line_prcsg_ind_cd_9: string
+          line_prcsg_ind_cd_10: string
+          line_prcsg_ind_cd_11: string
+          line_prcsg_ind_cd_12: string
+          line_prcsg_ind_cd_13: string
+          line_icd9_dgns_cd_1: string
+          line_icd9_dgns_cd_2: string
+          line_icd9_dgns_cd_3: string
+          line_icd9_dgns_cd_4: string
+          line_icd9_dgns_cd_5: string
+          line_icd9_dgns_cd_6: string
+          line_icd9_dgns_cd_7: string
+          line_icd9_dgns_cd_8: string
+          line_icd9_dgns_cd_9: string
+          line_icd9_dgns_cd_10: string
+          line_icd9_dgns_cd_11: string
+          line_icd9_dgns_cd_12: string
+          line_icd9_dgns_cd_13: string
+        required: [desynpuf_id, clm_id]
+        key: [clm_id]
+        rules:
+          - {id: CLM-1, severity: quarantine, check: "clm_thru_dt >= clm_from_dt",
+             note: "a claim cannot end before it starts (OMOP visit_end_date >= visit_start_date)"}
+          - {id: CLM-W1, severity: warn, check: "clm_from_dt IS NOT NULL",
+             note: "no from date: ETL-CMS skips the claim (process_*_records); kept here, excluded by the OMOP specs"}
+          - {id: CLM-W2, severity: warn, check: "clm_from_dt >= DATE '2008-01-01'",
+             note: "claim starts before the 2008-2010 data period (claims crossing from late 2007)"}
+
+      prescription_drug_events:
+        columns:
+          desynpuf_id: string
+          pde_id: bigint
+          srvc_dt: date
+          prod_srvc_id: string
+          qty_dspnsd_num: double
+          days_suply_num: int
+          ptnt_pay_amt: double
+          tot_rx_cst_amt: double
+        required: [desynpuf_id, pde_id]
+        key: [pde_id]
+        rules:
+          - {id: PDE-W1, severity: warn, check: "srvc_dt IS NOT NULL", note: "ETL-CMS skips events without a service date"}
+          - {id: PDE-W2, severity: warn, check: "days_suply_num > 0", note: "days supply missing or 0"}
+          - {id: PDE-W3, severity: warn, check: "qty_dspnsd_num > 0", note: "quantity dispensed 0 or negative"}
+          - {id: PDE-W4, severity: warn, check: "length(prod_srvc_id) = 11", note: "NDC-11 product code"}
+
+  # ETL-CMS DE_0 fixture: the same contract (YAML anchor), so the golden test runs the same code path.
+  etl_cms_de0:
+    timestamp_format: "yyyyMMdd HH:mm:ss"
+    date_format: "yyyyMMdd"
+    max_quarantine_rate: 0.01
+    tables: *cms_tables
+
 # Vocabulary snapshot (src/omop_lakehouse/silver/vocab_snapshot.py): the part of the OHDSI vocabulary the condition
 # transform needs, read once from PostgreSQL and kept as Parquet next to Silver, so OMOP transforms read files only
 # (the same pattern on AWS: vocabulary in S3, no database call from Glue). Stays local (git-ignored).

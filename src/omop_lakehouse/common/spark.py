@@ -18,6 +18,9 @@ from pyspark.sql import SparkSession
 #   in garbage collection). 3g by default (the container allows 6g; SPARK_DRIVER_MEMORY overrides it), and the
 #   in-memory status store keeps fewer finished queries (each keeps its plan). Ignored where the cluster sets them
 #   (AWS Glue).
+# - Phase C (CMS DE-SynPUF, 11.5 million rows, carrier files with 142 columns): SPARK_SHUFFLE_PARTITIONS raises the
+#   shuffle partitions (default 8) so each task holds less; with SPARK_MASTER=local[4] fewer tasks run at once. The
+#   heap must stay well below the container's 6g limit (heap + off-heap + Python workers): 4g, not 5g.
 BASE_CONF = {
     "spark.sql.session.timeZone": "UTC",
     "spark.driver.extraJavaOptions": "-Duser.timezone=UTC",
@@ -39,6 +42,8 @@ def get_spark(app_name: str, *, master: str | None = None, jdbc: bool = False,
     """Create or reuse the session. `jdbc=True` adds the pgJDBC jar the image pins (env OMOP_JDBC_JAR)."""
     builder = SparkSession.builder.appName(app_name).master(master or os.environ.get("SPARK_MASTER", "local[*]"))
     conf = {**BASE_CONF, "spark.driver.memory": os.environ.get("SPARK_DRIVER_MEMORY", "3g")}
+    if os.environ.get("SPARK_SHUFFLE_PARTITIONS"):      # large sources (Phase C claims): smaller shuffle blocks
+        conf["spark.sql.shuffle.partitions"] = os.environ["SPARK_SHUFFLE_PARTITIONS"]
     if jdbc:
         jar = os.environ.get("OMOP_JDBC_JAR")
         if not jar or not os.path.isfile(jar):

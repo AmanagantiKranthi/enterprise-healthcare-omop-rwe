@@ -1,0 +1,55 @@
+# Runbook: CMS DE-SynPUF claims pipeline (Phase C), landing → Bronze → Silver → OMOP CDM 5.4 `cdm_synpuf`
+
+Same conventions as `docs/runbooks/pipeline_mimic_iv_demo.md`: Windows PowerShell at the repository root,
+`spark` = `docker compose -f docker/compose.yaml --profile spark run --rm spark`, `sample1` = the same with
+`-e SPARK_DRIVER_MEMORY=4g -e SPARK_SHUFFLE_PARTITIONS=64 -e SPARK_MASTER=local[4]`; every step writes an evidence file
+and the next step starts only on **PASS**; every step can be run again.
+
+Two sources use the same code and the same Silver contract (`config/lakehouse/silver.yaml`, YAML anchor):
+
+| Source id | Data | Role |
+| --- | --- | --- |
+| `cms_desynpuf_sample1` | CMS 2008–2010 DE-SynPUF Sample 1: 8 zipped CSV files, 11,494,963 rows (Week 1 counts) | the claims CDM `cdm_synpuf` |
+| `etl_cms_de0` | OHDSI ETL-CMS DE_0 fixture: 2 beneficiaries, same layout, with ETL-CMS's hand-coded OMOP output | golden test of the claims ETL |
+
+Synthetic data (CMS public use file), not real patients. Nothing under `data/` is committed.
+
+## Prerequisites
+
+| Prerequisite | Check |
+| --- | --- |
+| Landing files with SHA-256 manifest and Week 1 row counts (`scripts/fetch_sources.py`, `scripts/validate_sources.py`) | `docs/evidence/source_row_counts.md` (sections `cms_desynpuf_sample1`, `etl_cms_de0`) |
+| Spark image | `docs/evidence/spark_smoke_test.md` |
+| Memory for Sample 1 | Stop WebAPI and ATLAS first (`docker compose -f docker/compose.yaml --profile atlas stop`); run Spark with `-e SPARK_DRIVER_MEMORY=4g -e SPARK_SHUFFLE_PARTITIONS=64 -e SPARK_MASTER=local[4]` (`sample1` below). The carrier files have 142 columns and 2.37 million rows each. The heap must stay well below the container's 6g limit: with 5g the JVM was killed on `carrier_claims_a` (2026-12-04, "Connection refused" for the tables after it); 4g with 64 shuffle partitions passed a synthetic table of the same size (2.4 million rows × 142 columns) in under 3 minutes on 2 cores |
+
+## Run order
+
+| # | Step | Command | Evidence | Gate |
+| ---: | --- | --- | --- | --- |
+| 1 | Bronze, fixture | `spark python3.11 -m omop_lakehouse.ingestion.bronze --source etl_cms_de0` | `bronze_etl_cms_de0.md` | 8/8 files; rows = Week 1 counts; SHA-256 = manifest |
+| 2 | Silver, fixture | `spark python3.11 -m omop_lakehouse.silver.build --source etl_cms_de0` | `silver_etl_cms_de0.md` | silver + quarantine = bronze; quarantine ≤ 1% |
+| 3 | Bronze, Sample 1 | `sample1 python3.11 -m omop_lakehouse.ingestion.bronze --source cms_desynpuf_sample1` | `bronze_cms_desynpuf_sample1.md` | 8/8 zips: zip SHA-256 = manifest, one CSV per zip (CRC-32 checked on extraction), rows = Week 1 counts |
+| 4 | Silver, Sample 1 | `sample1 python3.11 -m omop_lakehouse.silver.build --source cms_desynpuf_sample1` | `silver_cms_desynpuf_sample1.md` | as step 2 |
+
+Bronze reads a zip by extracting its single CSV to `data/bronze/<source>/_extract/` and deletes that copy after
+the batch (also when the batch fails). A re-delivered file with a new SHA-256 becomes a new batch; an unchanged file
+is skipped (ledger).
+
+## What Silver checks (summary; the contract is `config/lakehouse/silver.yaml`)
+
+| Table | Key | Quarantine | Warnings |
+| --- | --- | --- | --- |
+| `beneficiary_summary_2008` / `2009` / `2010` | `desynpuf_id` (one row per person and year) | invalid types, missing id, birth date or sex | sex, race and ESRD codes; death before birth; death outside the file's year; coverage months outside 0–12 |
+| `inpatient_claims`, `outpatient_claims` | `clm_id`, `segment` | claim ends before it starts | no from date (ETL-CMS skips such claims); from date before 2008; inpatient: discharge before admission, admission ≠ from date |
+| `carrier_claims_a`, `carrier_claims_b` | `clm_id` | claim ends before it starts | no from date; from date before 2008 |
+| `prescription_drug_events` | `pde_id` | invalid types, missing ids | no service date; days supply or quantity ≤ 0; NDC not 11 characters |
+
+## Troubleshooting
+
+| Symptom | Cause | Fix |
+| --- | --- | --- |
+| Bronze `expected exactly one CSV` | the zip holds more than one data file | check the download against the manifest; a different zip is a different source |
+| Bronze `SHA-256 check: MISMATCH` | landing file changed since Week 1 | download again (`fetch_sources.py`); never edit landing files |
+| Silver FAIL with `ConnectionRefusedError` on a carrier table and on every table after it | the Spark JVM was killed (heap + off-heap above the container's 6g, or the Docker VM out of memory) | the `sample1` settings above, WebAPI and ATLAS stopped; Silver re-reads Bronze, so just run step 4 again |
+| Silver `java.lang.OutOfMemoryError: Java heap space` | heap too small for a task | raise `SPARK_SHUFFLE_PARTITIONS` (smaller tasks) before raising the heap |
+| Silver FAIL, quarantine rate above 1% | a new rule or a new delivery | read the reasons in the evidence; change the rule only with a recorded reason |

@@ -8,11 +8,17 @@ Per file: SHA-256 checked against the download manifest → skipped if that SHA-
 --force) → read as text with the configured CSV options → ingestion columns added → written to
 data/bronze/<source>/<table>/_run_id=<run id>/ → read back and counted → rows must equal the Week 1 row count →
 ledger entry. Evidence (counts only): docs/evidence/bronze_<source>.md. Run manifest and JSON log: data/_runs/.
+
+File entries in the config: `glob` (one table per matching file, named from `table` with {stem}), `path` (one file,
+one table) or `archive` (a .zip holding exactly one CSV; the zip's SHA-256 is the one checked against the manifest,
+the CSV is extracted to a temporary folder under data/bronze/<source>/_extract/ with zipfile's CRC-32 check, read,
+and the temporary copy deleted).
 """
 
 from __future__ import annotations
 
 import argparse
+import contextlib
 import csv
 import gzip
 import hashlib
@@ -20,6 +26,7 @@ import json
 import re
 import shutil
 import sys
+import zipfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -47,6 +54,7 @@ class SourceFile:
     path: Path
     manifest_sha256: str | None
     expected_rows: int | None
+    archive: bool = False   # a .zip holding exactly one CSV
 
 
 def load_config(source: str) -> dict[str, Any]:
@@ -64,19 +72,52 @@ def plan(cfg: dict[str, Any]) -> list[SourceFile]:
     rowcount_doc = json.loads((root / cfg["rowcounts"]).read_text(encoding="utf-8"))
     manifest = {f["path"]: f["sha256"] for f in manifest_doc["files"]}
     rowcounts = {t["file"]: t["rows"] for t in rowcount_doc["tables"] if not t.get("container")}
+    # Week 1 counted a zip's CSV under the zip's stem (`container`); there must be exactly one per zip.
+    in_archive: dict[str, list[int]] = {}
+    for t in rowcount_doc["tables"]:
+        if t.get("container"):
+            in_archive.setdefault(t["container"], []).append(t["rows"])
     files: list[SourceFile] = []
     for item in cfg["files"]:
-        for path in sorted(landing.glob(item["glob"])):
-            rel = path.relative_to(landing).as_posix()
-            table = item["table"].format(stem=path.name.split(".")[0].lower())
-            files.append(SourceFile(table, rel, path, manifest.get(rel), rowcounts.get(rel)))
+        if "glob" in item:
+            for path in sorted(landing.glob(item["glob"])):
+                rel = path.relative_to(landing).as_posix()
+                table = item["table"].format(stem=path.name.split(".")[0].lower())
+                files.append(SourceFile(table, rel, path, manifest.get(rel), rowcounts.get(rel)))
+        elif "path" in item:
+            files.append(SourceFile(item["table"], item["path"], landing / item["path"], manifest.get(item["path"]),
+                                    rowcounts.get(item["path"])))
+        elif "archive" in item:
+            counted = in_archive.get(Path(item["archive"]).stem, [])
+            files.append(SourceFile(item["table"], item["archive"], landing / item["archive"],
+                                    manifest.get(item["archive"]), counted[0] if len(counted) == 1 else None,
+                                    archive=True))
+        else:
+            raise BronzeError(f"file entry needs glob, path or archive: {item}")
+    missing = [f.rel_path for f in files if not f.path.is_file()]
+    if missing:
+        raise BronzeError(f"configured files not found under {cfg['landing']}: {missing}")
     tables = [f.table for f in files]
     duplicates = sorted({t for t in tables if tables.count(t) > 1})
     if duplicates:
         raise BronzeError(f"two files map to the same bronze table: {duplicates}")
     if not files:
-        raise BronzeError(f"no files match {[i['glob'] for i in cfg['files']]} under {cfg['landing']}")
+        raise BronzeError(f"no files match {cfg['files']} under {cfg['landing']}")
     return files
+
+
+def extract_single_csv(archive: Path, target_dir: Path) -> Path:
+    """Extract the one CSV of a zip (zipfile checks each member's CRC-32 while reading); fail on anything else."""
+    with zipfile.ZipFile(archive) as zf:
+        members = [m for m in zf.infolist() if not m.is_dir() and not m.filename.startswith("__MACOSX/")]
+        if len(members) != 1 or not members[0].filename.lower().endswith(".csv"):
+            raise BronzeError(f"{archive.name}: expected exactly one CSV, found {[m.filename for m in members]}")
+        member = members[0]
+        target_dir.mkdir(parents=True, exist_ok=True)
+        out = target_dir / Path(member.filename).name
+        with zf.open(member) as src, out.open("wb") as dst:
+            shutil.copyfileobj(src, dst, 1 << 20)
+        return out
 
 
 def sha256_of(path: Path) -> str:
@@ -130,7 +171,20 @@ def ingest_file(spark: SparkSession, run: RunContext, source: str, cfg: dict[str
                       note=f"already ingested in run {done['run_id']}")
         return
 
-    header = read_header(f.path, cfg["csv"].get("encoding", "UTF-8"))
+    extract_dir = layer_path("bronze", source) / "_extract" / f"{run.run_id}_{f.table}"
+    try:
+        csv_path = extract_single_csv(f.path, extract_dir) if f.archive else f.path
+        write_batch(spark, run, source, cfg, f, sha, csv_path, ledger, previous, result)
+    finally:
+        shutil.rmtree(extract_dir, ignore_errors=True)
+        with contextlib.suppress(OSError):          # the _extract folder itself, once empty
+            extract_dir.parent.rmdir()
+
+
+def write_batch(spark: SparkSession, run: RunContext, source: str, cfg: dict[str, Any], f: SourceFile, sha: str,
+                csv_path: Path, ledger: list[dict[str, Any]], previous: list[dict[str, Any]],
+                result: dict[str, Any]) -> None:
+    header = read_header(csv_path, cfg["csv"].get("encoding", "UTF-8"))
     # Column names are lower-cased (some MIMIC-IV headers mix cases); values are never changed.
     columns = [h.strip().lower() for h in header]
     renamed = [h for h, c in zip(header, columns, strict=True) if h != c]
@@ -139,7 +193,7 @@ def ingest_file(spark: SparkSession, run: RunContext, source: str, cfg: dict[str
     if not columns or bad or len(set(columns)) != len(columns):
         raise BronzeError(f"unusable column names: {bad or 'empty or duplicates after lower-casing'}")
     df = spark.read.options(**{k: str(v).lower() if isinstance(v, bool) else str(v)
-                               for k, v in cfg["csv"].items()}).csv(str(f.path))
+                               for k, v in cfg["csv"].items()}).csv(str(csv_path))
     if len(df.columns) != len(columns):
         raise BronzeError(f"Spark read {len(df.columns)} columns, the header has {len(columns)}")
     df = df.toDF(*columns)
@@ -169,7 +223,8 @@ def ingest_file(spark: SparkSession, run: RunContext, source: str, cfg: dict[str
     ledger.append(entry)
     notes = ["schema differs from the previous batch"] if schema_change else []
     if renamed:
-        notes.append(f"column names lower-cased: {', '.join(renamed)}")
+        notes.append(f"column names lower-cased: {', '.join(renamed)}" if len(renamed) <= 8 else
+                     f"{len(renamed)} of {len(columns)} column names lower-cased")
     result.update(status="ingested", run_id=run.run_id, note="; ".join(notes))
 
 

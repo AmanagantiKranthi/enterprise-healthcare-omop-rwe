@@ -27,3 +27,45 @@ sources:
         table: "{stem}"
       - glob: icu/*.csv.gz
         table: "{stem}"
+
+  # CMS 2008-2010 DE-SynPUF Sample 1 (synthetic Medicare claims, CMS public use file). Each zip holds one CSV:
+  # the zip's SHA-256 is checked against the download manifest and the CSV is read from a temporary extract.
+  # The fields are not quoted except the header; no field holds a comma or a line break (checked by the Week 1
+  # row counts: every row has the header's column count).
+  cms_desynpuf_sample1:
+    landing: data/landing/cms_desynpuf_sample1
+    manifest: data/landing/_manifests/cms_desynpuf_sample1.json
+    rowcounts: data/landing/_manifests/cms_desynpuf_sample1.rowcounts.json
+    csv: &cms_csv
+      header: true
+      multiLine: false
+      quote: '"'
+      escape: '"'
+      encoding: UTF-8
+      mode: FAILFAST
+    files:
+      - {archive: DE1_0_2008_Beneficiary_Summary_File_Sample_1.zip, table: beneficiary_summary_2008}
+      - {archive: DE1_0_2009_Beneficiary_Summary_File_Sample_1.zip, table: beneficiary_summary_2009}
+      - {archive: DE1_0_2010_Beneficiary_Summary_File_Sample_1.zip, table: beneficiary_summary_2010}
+      - {archive: DE1_0_2008_to_2010_Inpatient_Claims_Sample_1.zip, table: inpatient_claims}
+      - {archive: DE1_0_2008_to_2010_Outpatient_Claims_Sample_1.zip, table: outpatient_claims}
+      - {archive: DE1_0_2008_to_2010_Carrier_Claims_Sample_1A.zip, table: carrier_claims_a}
+      - {archive: DE1_0_2008_to_2010_Carrier_Claims_Sample_1B.zip, table: carrier_claims_b}
+      - {archive: DE1_0_2008_to_2010_Prescription_Drug_Events_Sample_1.zip, table: prescription_drug_events}
+
+  # OHDSI ETL-CMS DE_0 fixture (2 DE-SynPUF beneficiaries, ETL-CMS commit 30dc509): same layout and table names as
+  # Sample 1, so the same Silver contract and OMOP specs apply; its hand-coded OMOP output is the golden test.
+  etl_cms_de0:
+    landing: data/landing/etl_cms_de0
+    manifest: data/landing/_manifests/etl_cms_de0.json
+    rowcounts: data/landing/_manifests/etl_cms_de0.rowcounts.json
+    csv: *cms_csv
+    files:
+      - {path: DE_0/DE1_0_2008_Beneficiary_Summary_File_Sample_0.csv, table: beneficiary_summary_2008}
+      - {path: DE_0/DE1_0_2009_Beneficiary_Summary_File_Sample_0.csv, table: beneficiary_summary_2009}
+      - {path: DE_0/DE1_0_2010_Beneficiary_Summary_File_Sample_0.csv, table: beneficiary_summary_2010}
+      - {path: DE_0/DE1_0_2008_to_2010_Inpatient_Claims_Sample_0.csv, table: inpatient_claims}
+      - {path: DE_0/DE1_0_2008_to_2010_Outpatient_Claims_Sample_0.csv, table: outpatient_claims}
+      - {path: DE_0/DE1_0_2008_to_2010_Carrier_Claims_Sample_0A.csv, table: carrier_claims_a}
+      - {path: DE_0/DE1_0_2008_to_2010_Carrier_Claims_Sample_0B.csv, table: carrier_claims_b}
+      - {path: DE_0/DE1_0_2008_to_2010_Prescription_Drug_Events_Sample_0.csv, table: prescription_drug_events}

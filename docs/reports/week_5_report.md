@@ -38,7 +38,7 @@ mart rows, WebAPI's database and vocabulary files stay local.
 | --- | --- |
 | WebAPI | version 2.15.1 reported by the 2.15.2 image (release `pom.xml`, ADR-005); source MIMIC with CDM, Vocabulary, Results and Temp daimons; concept 201826 record count WebAPI 130 = SQL 130; Achilles persons 100 = SQL 100 |
 | Least privilege | `ohdsi_webapi`: SELECT on `cdm_mimic`; no INSERT on `cdm_mimic`, no UPDATE on `vocab`, no CREATE in `cdm_mimic`, not superuser; owns its 32 tables in `results` |
-| Cohort | WebAPI definition 2; generation COMPLETE in 1,408 ms; 29 persons in `results.cohort`; second implementation 29 rows, 0/0 differences |
+| Cohort | WebAPI definition 2; generation COMPLETE (1,408 ms in the first run, `1eb492b`; 1,282 ms in the re-run of `565c645`, the current evidence); 29 persons in `results.cohort`; second implementation 29 rows, 0/0 differences |
 | Mart checks | 29 rows = 29 persons; dates equal; every index event has its visit; 57 HbA1c tests in follow-up = direct count; 14/14 ATC and LOINC ids match their codes |
 | Cohort profile | 15 women, 14 men; median age 66 (58–77); follow-up median 62 days (8–944), 11 with a year or more |
 | Visits | index admission via the emergency department 14, direct inpatient 15; median stay 5 days (3–9); 13 without a later admission |

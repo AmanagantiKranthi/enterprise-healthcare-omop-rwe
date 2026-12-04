@@ -168,3 +168,79 @@ def test_unusable_header_fails(spark, repo, header):
     manifest.write_text(json.dumps(doc))
     results, _ = run(spark, repo)
     assert results["patients"]["status"] == "FAIL" and "unusable column names" in results["patients"]["note"]
+
+
+ARCHIVE_CONFIG = """
+sources:
+  claims:
+    landing: data/landing/claims
+    manifest: data/landing/_manifests/claims.json
+    rowcounts: data/landing/_manifests/claims.rowcounts.json
+    csv: {header: true, multiLine: false, quote: '"', escape: '"', encoding: UTF-8, mode: FAILFAST}
+    files:
+      - {archive: Bene_Sample_1.zip, table: beneficiary}
+      - {path: DE_0/Claims_Sample_0.csv, table: claims}
+"""
+BENE = '"DESYNPUF_ID","BENE_BIRTH_DT"\n00013D2EFD8E45D1,19230501\n00016F745862898F,19430101\n'
+CLAIMS = '"DESYNPUF_ID","CLM_ID","ICD9_DGNS_CD_1"\n00013D2EFD8E45D1,1,0416\n'
+
+
+@pytest.fixture
+def claims_repo(tmp_path, monkeypatch):
+    """A zip holding one CSV (Week 1 counts it under the zip's stem) and a plain CSV given by path."""
+    import zipfile
+
+    monkeypatch.setenv("OMOP_REPO_ROOT", str(tmp_path))
+    (tmp_path / "config" / "lakehouse").mkdir(parents=True)
+    (tmp_path / "config" / "lakehouse" / "bronze.yaml").write_text(ARCHIVE_CONFIG, encoding="utf-8")
+    landing = tmp_path / "data" / "landing" / "claims"
+    (landing / "DE_0").mkdir(parents=True)
+    with zipfile.ZipFile(landing / "Bene_Sample_1.zip", "w") as zf:
+        zf.writestr("Bene_Sample_1.csv", BENE)
+    (landing / "DE_0" / "Claims_Sample_0.csv").write_text(CLAIMS, encoding="utf-8")
+    manifest = [{"path": p, "sha256": hashlib.sha256((landing / p).read_bytes()).hexdigest()}
+                for p in ("Bene_Sample_1.zip", "DE_0/Claims_Sample_0.csv")]
+    rowcounts = [{"container": "Bene_Sample_1", "file": "Bene_Sample_1.csv", "rows": 2},
+                 {"container": "", "file": "DE_0/Claims_Sample_0.csv", "rows": 1}]
+    manifests = tmp_path / "data" / "landing" / "_manifests"
+    manifests.mkdir(parents=True)
+    (manifests / "claims.json").write_text(json.dumps({"files": manifest}))
+    (manifests / "claims.rowcounts.json").write_text(json.dumps({"tables": rowcounts}))
+    return tmp_path
+
+
+def run_claims(spark, repo):
+    ctx = RunContext("bronze_claims", log_dir=repo / "data" / "_runs")
+    results, ctx = bronze.run_bronze(spark, "claims", run=ctx)
+    ctx.finish()
+    return {r["table"]: r for r in results}
+
+
+def test_archive_and_path_entries(spark, claims_repo):
+    results = run_claims(spark, claims_repo)
+    assert {t: (r["status"], r["rows"]) for t, r in results.items()} == {"beneficiary": ("ingested", 2),
+                                                                        "claims": ("ingested", 1)}
+    bene = spark.read.parquet(str(claims_repo / "data" / "bronze" / "claims" / "beneficiary"))
+    assert {r["desynpuf_id"]: r["bene_birth_dt"] for r in bene.collect()} == {
+        "00013D2EFD8E45D1": "19230501", "00016F745862898F": "19430101"}
+    assert {r["_source_file"] for r in bene.collect()} == {"Bene_Sample_1.zip"}
+    claims = spark.read.parquet(str(claims_repo / "data" / "bronze" / "claims" / "claims")).collect()
+    assert claims[0]["icd9_dgns_cd_1"] == "0416"            # leading zero kept: codes stay text
+    assert not (claims_repo / "data" / "bronze" / "claims" / "_extract").exists() or not any(
+        (claims_repo / "data" / "bronze" / "claims" / "_extract").iterdir())    # temporary extract removed
+
+
+def test_archive_with_two_members_fails(spark, claims_repo):
+    import zipfile
+
+    landing = claims_repo / "data" / "landing" / "claims"
+    with zipfile.ZipFile(landing / "Bene_Sample_1.zip", "w") as zf:
+        zf.writestr("Bene_Sample_1.csv", BENE)
+        zf.writestr("extra.csv", BENE)
+    manifest_path = claims_repo / "data" / "landing" / "_manifests" / "claims.json"
+    doc = json.loads(manifest_path.read_text())
+    doc["files"][0]["sha256"] = hashlib.sha256((landing / "Bene_Sample_1.zip").read_bytes()).hexdigest()
+    manifest_path.write_text(json.dumps(doc))
+    results = run_claims(spark, claims_repo)
+    assert results["beneficiary"]["status"] == "FAIL" and "exactly one CSV" in results["beneficiary"]["note"]
+    assert results["claims"]["status"] == "ingested"
