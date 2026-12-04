@@ -1,0 +1,74 @@
+"""scripts/setup_webapi.py and init_webapi_env.py: SQL for the role and the source, password and identifier checks."""
+
+from __future__ import annotations
+
+import importlib.util
+
+import pytest
+
+from omop_lakehouse.common.paths import repo_root
+
+GOOD = "Abc_def-123456789XYZ"
+
+
+def load(name: str):
+    spec = importlib.util.spec_from_file_location(name, repo_root() / "scripts" / f"{name}.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+@pytest.fixture(scope="module")
+def setup():
+    return load("setup_webapi")
+
+
+def test_role_sql_is_least_privilege(setup):
+    sql = setup.roles_sql(GOOD, "omop", "omop_admin")
+    assert "NOSUPERUSER NOCREATEDB NOCREATEROLE" in sql
+    assert "GRANT SELECT ON ALL TABLES IN SCHEMA cdm_mimic, vocab TO ohdsi_webapi" in sql
+    assert "CREATE SCHEMA IF NOT EXISTS webapi AUTHORIZATION ohdsi_webapi" in sql
+    assert "ALTER DEFAULT PRIVILEGES FOR ROLE omop_admin" in sql
+    for verb in ("INSERT", "UPDATE", "DELETE", "TRUNCATE", "ALL PRIVILEGES"):
+        assert f"GRANT {verb}" not in sql
+    assert "ON SCHEMA cdm_mimic" not in sql.split("GRANT USAGE, CREATE")[1].split(";")[0]
+
+
+@pytest.mark.parametrize("password", ["short", "has'quote-0123456789", "spaces in it 0123456", "semi;colon0123456789"])
+def test_unsafe_password_is_refused(setup, password):
+    with pytest.raises(ValueError):
+        setup.roles_sql(password, "omop", "omop_admin")
+    with pytest.raises(ValueError):
+        setup.source_sql("omop", password)
+
+
+def test_unsafe_identifiers_are_refused(setup):
+    with pytest.raises(ValueError):
+        setup.roles_sql(GOOD, "omop; drop", "omop_admin")
+    with pytest.raises(ValueError):
+        setup.source_sql("Omop-DB", GOOD)
+
+
+def test_source_sql_registers_four_daimons(setup):
+    sql = setup.source_sql("omop", GOOD)
+    assert "'jdbc:postgresql://omop-postgres:5432/omop'" in sql
+    assert sql.count("INSERT INTO webapi.source_daimon") == 4
+    for daimon_type, schema in [(0, "cdm_mimic"), (1, "vocab"), (2, "results"), (5, "webapi_temp")]:
+        assert f"source_id, {daimon_type}, '{schema}'" in sql
+    # re-runnable: the old registration is removed first
+    assert sql.index("DELETE FROM webapi.source WHERE") < sql.index("INSERT INTO webapi.source ")
+
+
+def test_init_env_renders_login_without_superuser(tmp_path, monkeypatch):
+    init = load("init_webapi_env")
+    text = init.render(GOOD, "omop")
+    assert "DATASOURCE_USERNAME=ohdsi_webapi" in text and f"DATASOURCE_PASSWORD={GOOD}" in text
+    assert "jdbc:postgresql://omop-postgres:5432/omop" in text
+    assert "POSTGRES_PASSWORD" not in text and "POSTGRES_USER" not in text
+    monkeypatch.setattr(init, "REPO_ROOT", tmp_path)
+    monkeypatch.setattr(init, "TARGET", tmp_path / ".env.webapi")
+    (tmp_path / ".env").write_text("POSTGRES_DB=lake\n", encoding="utf-8")
+    assert init.main() == 0
+    created = (tmp_path / ".env.webapi").read_text(encoding="utf-8")
+    assert "jdbc:postgresql://omop-postgres:5432/lake" in created
+    assert init.main() == 0 and (tmp_path / ".env.webapi").read_text(encoding="utf-8") == created  # never overwritten

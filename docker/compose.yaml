@@ -101,5 +101,59 @@ services:
       - ..:/workspace
     mem_limit: 6g
 
+  # OHDSI WebAPI 2.15.2 and ATLAS 2.15.0 (the versions Broadsea 3.5 pins), on this project's database (ADR-005):
+  # WebAPI keeps its own tables in schema `webapi` and reads cdm_mimic / vocab / results as role `ohdsi_webapi`,
+  # whose login is in the git-ignored ../.env.webapi (scripts/init_webapi_env.py). Local only: ports bound to
+  # 127.0.0.1, WebAPI security disabled. Set-up and checks: docs/runbooks/atlas_webapi.md.
+  #   docker compose -f docker/compose.yaml --profile atlas up -d
+  ohdsi-webapi:
+    profiles: ["atlas"]
+    image: ohdsi/webapi:2.15.2@sha256:bc5cffde0d6f29bccc994876bf3cb290e8c3f4e5c087ab28c7163343c0b67393
+    container_name: ohdsi-webapi
+    env_file:
+      - path: ../.env.webapi
+        required: false
+    environment:
+      DATASOURCE_DRIVERCLASSNAME: org.postgresql.Driver
+      DATASOURCE_OHDSI_SCHEMA: webapi
+      SPRING_JPA_PROPERTIES_HIBERNATE_DIALECT: org.hibernate.dialect.PostgreSQLDialect
+      SPRING_JPA_PROPERTIES_HIBERNATE_DEFAULT_SCHEMA: webapi
+      SPRING_BATCH_REPOSITORY_TABLEPREFIX: webapi.BATCH_
+      FLYWAY_DATASOURCE_DRIVERCLASSNAME: org.postgresql.Driver
+      FLYWAY_LOCATIONS: classpath:db/migration/postgresql
+      FLYWAY_PLACEHOLDERS_OHDSISCHEMA: webapi
+      FLYWAY_SCHEMAS: webapi
+      FLYWAY_TABLE: schema_history
+      SECURITY_PROVIDER: DisabledSecurity
+      SECURITY_CORS_ENABLED: "true"
+      SECURITY_ORIGIN: http://127.0.0.1:18081
+      JAVA_OPTS: -Xmx2g
+      TZ: UTC
+    depends_on:
+      omop-postgres:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:18080:8080"
+    read_only: true
+    tmpfs:
+      - /tmp
+    mem_limit: 3g
+    restart: "no"
+
+  ohdsi-atlas:
+    profiles: ["atlas"]
+    image: ohdsi/atlas:2.15.0@sha256:6814e8c5b5366b50bc197b1eb2881689e5852784742b91b9636eec514f5a555e
+    container_name: ohdsi-atlas
+    environment:
+      WEBAPI_URL: http://127.0.0.1:18080/WebAPI/
+      ATLAS_INSTANCE_NAME: OMOP RWE lakehouse (local)
+      ATLAS_USER_AUTH_ENABLED: "false"
+    depends_on:
+      - ohdsi-webapi
+    ports:
+      - "127.0.0.1:18081:8080"
+    mem_limit: 512m
+    restart: "no"
+
 volumes:
   omop_pgdata:

@@ -74,6 +74,7 @@ derby.log
 
 # Secrets and local environment
 .env
+.env.webapi
 *.pem
 *.key
 *.p12
