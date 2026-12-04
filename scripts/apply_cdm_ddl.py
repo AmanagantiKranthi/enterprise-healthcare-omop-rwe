@@ -15,12 +15,19 @@ Foreign keys follow the schema's `foreign_key_policy` in config/cdm/schemas.yaml
                                  not checked), then each FK is VALIDATEd on its own; FKs with orphans
                                  stay NOT VALID. Used only for third-party reference datasets.
 
+--drop removes the step's objects that the rendered file names (primary_keys, indices, foreign_keys), in ONE
+transaction per schema; the drop of nothing is skipped. It exists for a vocabulary refresh
+(docs/runbooks/cdm_ddl_execution_order.md, "Vocabulary refresh"): the CDM schemas' foreign keys to `vocab` and the
+vocabulary's own constraints come off, the new release is loaded and validated, and the normal steps put every
+constraint back (strict, so every concept ID in the CDM must exist in the new release).
+
 Each run appends to docs/evidence/cdm_ddl_execution_log.md.
 
 Usage (repository root):
     .\\.venv\\Scripts\\python.exe scripts\\apply_cdm_ddl.py --step schemas
     .\\.venv\\Scripts\\python.exe scripts\\apply_cdm_ddl.py --step tables
     .\\.venv\\Scripts\\python.exe scripts\\apply_cdm_ddl.py --step tables --schema ref_synthea27nj
+    .\\.venv\\Scripts\\python.exe scripts\\apply_cdm_ddl.py --step foreign_keys --schema cdm_mimic --drop
 """
 
 from __future__ import annotations
@@ -172,6 +179,38 @@ def run_step(step: str, schema: str, fk_policy: str = "strict") -> bool:
     return ok
 
 
+def drop_step(step: str, schema: str) -> bool:
+    """Drop the step's objects named in the rendered file that exist, in one transaction (vocabulary refresh)."""
+    s = _pg.check_identifier(schema)
+    text = (RENDERED / schema / STEP_FILES[step]).read_text(encoding="utf-8")
+    expected = {n.lower() for n in NAME_PATTERNS[step].findall(text)}
+    present = sorted(existing_names(step, schema) & expected)
+    if not present:
+        print(f"SKIPPED  drop {step:<8} {schema:<16} none of {len(expected)} objects exist")
+        log(f"drop_{step}", schema, "skipped", 0, 0, f"none of {len(expected)} objects exist")
+        return True
+    if step == "indices":
+        statements = [f"DROP INDEX {s}.{name};" for name in present]
+    else:
+        kind = "p" if step == "primary_keys" else "f"
+        names = ", ".join(f"'{_pg.check_identifier(n)}'" for n in present)
+        owners = _pg.query(
+            "SELECT k.conname, k.conrelid::regclass::text FROM pg_constraint k "
+            f"JOIN pg_namespace n ON n.oid = k.connamespace WHERE n.nspname = '{s}' AND k.contype = '{kind}' "
+            f"AND lower(k.conname) IN ({names}) ORDER BY k.conname")
+        statements = [f"ALTER TABLE {table} DROP CONSTRAINT {name};" for name, table in owners]
+    start = time.perf_counter()
+    result = _pg.run_sql("\n".join(statements) + "\n")
+    seconds = time.perf_counter() - start
+    left = existing_names(step, schema) & expected
+    ok = result.returncode == 0 and not left
+    detail = (f"{len(statements)} dropped" if ok
+              else f"{len(left)} of {len(expected)} still present; " + (result.stderr or "").strip()[-200:])
+    print(f"{'OK' if ok else 'FAIL':<8} drop {step:<8} {schema:<16} {detail}, {seconds:.2f}s")
+    log(f"drop_{step}", schema, "ran" if ok else "FAILED (rolled back)", len(statements), seconds, detail)
+    return ok
+
+
 def report_validation(schema: str) -> None:
     start = time.perf_counter()
     validated, total = validate_foreign_keys(schema)
@@ -185,7 +224,12 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Apply rendered OMOP CDM DDL.")
     parser.add_argument("--step", required=True, choices=["schemas", *STEP_FILES])
     parser.add_argument("--schema", nargs="+", help="limit to these schemas (default: all with tables)")
+    parser.add_argument("--drop", action="store_true",
+                        help="drop the step's objects (primary_keys, indices, foreign_keys) for a vocabulary refresh")
     args = parser.parse_args(argv)
+    if args.drop and args.step not in ("primary_keys", "indices", "foreign_keys"):
+        print("--drop applies to primary_keys, indices and foreign_keys only", file=sys.stderr)
+        return 2
 
     config = yaml.safe_load(CONFIG.read_text(encoding="utf-8"))["schemas"]
 
@@ -209,8 +253,11 @@ def main(argv: list[str] | None = None) -> int:
     if unknown:
         print(f"No DDL for schema(s): {', '.join(unknown)}", file=sys.stderr)
         return 2
-    results = [run_step(args.step, schema, config[schema].get("foreign_key_policy", "strict"))
-               for schema in targets]
+    if args.drop and not args.schema:
+        print("--drop needs --schema (name the schemas explicitly)", file=sys.stderr)
+        return 2
+    results = [drop_step(args.step, schema) if args.drop else
+               run_step(args.step, schema, config[schema].get("foreign_key_policy", "strict")) for schema in targets]
     print(f"\nDone: {sum(results)} ok, {len(results) - sum(results)} failed. Log -> {LOG.relative_to(REPO_ROOT)}")
     return 0 if all(results) else 1
 

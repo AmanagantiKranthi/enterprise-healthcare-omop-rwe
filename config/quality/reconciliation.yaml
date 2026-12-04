@@ -25,13 +25,19 @@ sources:
       rows_observation_period:
         value: 100
         basis: "every patient has at least one admission (WhiteRabbit: admissions 100 subjects; Silver orphans 0)"
+      # Since Week 4 Task 2b (vocabulary bundle with Cancer Modifier, 2026-12-04) the diagnosis numbers come from the
+      # mapping-rate projection on that vocabulary: the 13 rows of the 10 secondary-neoplasm codes (decision D4) map
+      # to Cancer Modifier concepts (Measurement, 19 rows x targets) instead of condition_concept_id 0.
+      # Before: 3,958 / 54 / 816 / 268 and measurement 107,760.
       rows_condition_occurrence:
-        value: 3958
-        basis: "Week 2 projection by scripts/mapping_rate.py (docs/evidence/mapping_rate_mimic_iv_demo.md)"
-      condition_concept_0: {value: 54, basis: "Week 2 projection (docs/evidence/mapping_rate_mimic_iv_demo.md)"}
+        value: 3945
+        basis: "mapping_rate projection on the Task 2b vocabulary (docs/evidence/mapping_rate_mimic_iv_demo.md)"
+      condition_concept_0: {value: 41, basis: "mapping_rate projection on the Task 2b vocabulary"}
       source_diagnoses: {value: 4506, basis: "Week 1 row count of hosp/diagnoses_icd.csv.gz"}
-      routed_other_domains: {value: 816, basis: "Week 2 projection: diagnosis rows x targets outside Condition"}
-      extra_one_to_many: {value: 268, basis: "Week 2 projection: 4,506 = 3,958 + 816 - 268"}
+      routed_other_domains:
+        value: 835
+        basis: "mapping_rate projection: diagnosis rows x targets outside Condition (744 + 51 + 36 + 4)"
+      extra_one_to_many: {value: 274, basis: "mapping_rate projection: 4,506 = 3,945 + 835 - 274"}
       visits_er_and_inpatient:
         value: 182
         basis: "WhiteRabbit scan: admissions.edregtime 33.8% empty, so 275 - 93 visits have ED registration (V-2)"
@@ -47,10 +53,11 @@ sources:
         value: 31
         basis: "mapping_rate: procedures_icd 1 row without a target + 30 CPT4 rows (not licensed, D3)"
       rows_measurement:
-        value: 107760
+        value: 107779
         basis: >-
           Week 1 row count of hosp/labevents.csv.gz 107,727 (one custom-map target per item; the one item with an
-          Observation target has 0 rows, profile) + mapping_rate diagnoses_icd x Measurement 32 + procedures_icd 1
+          Observation target has 0 rows, profile) + mapping_rate diagnoses_icd x Measurement 51 (Task 2b vocabulary;
+          32 before) + procedures_icd 1
       measurement_concept_0:
         value: 5155
         basis: "profile 2026-12-03: labevents rows whose itemid is not in the custom map, 107,727 - 102,572"

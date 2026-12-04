@@ -9,7 +9,7 @@ Two stages, because the vocabulary tables are large (about 133 million rows):
                      PostgreSQL has validated are not scanned again (validation already proved 0 orphans).
 
 Checks                                                                         Gate
-  1. Release            vocabulary 'None' version; bundle SHA-256 in registry = Week 2 evidence   yes
+  1. Release            vocabulary 'None' version; bundle SHA-256 in registry = bundle evidence   yes
   2. Row counts         database rows = data lines of each CSV (counted again, independently)    yes
   3. Columns and types  database columns = official OMOP CDM 5.4 DDL                             yes
   4. Vocabularies       every vocabulary with version and concept count; required ones present   yes
@@ -90,12 +90,13 @@ def main(argv: list[str] | None = None) -> int:
     entry = next(v for k, v in registry["sources"].items() if k == "athena_vocabulary")
     zip_sha = entry["retrieval"]["zip_sha256"]
     evidence = BUNDLE_EVIDENCE.read_text(encoding="utf-8") if BUNDLE_EVIDENCE.exists() else ""
-    bundle_ok = zip_sha in evidence and "**Result: PASS**" in evidence
+    bundle_ok = (zip_sha in evidence and "**Result: PASS**" in evidence
+                 and f"Extracted folder: `vocab/{args.release}`" in evidence)
     none_row = rows(f"SELECT vocabulary_version FROM {s}.vocabulary WHERE vocabulary_id = 'None';")
     release = none_row[0][0] if none_row else None
     ok1 = bundle_ok and bool(release) and entry["retrieval"]["extracted_to"] == f"vocab/{args.release}"
     summary.append(("1. Release", status(ok1), f"release {release}; bundle {entry['version']}, zip SHA-256 "
-                    f"{zip_sha[:12]}... {'verified 12/12 in Week 2 evidence' if bundle_ok else 'NOT VERIFIED'}",
+                    f"{zip_sha[:12]}... {'verified against the extracted files' if bundle_ok else 'NOT VERIFIED'}",
                     True))
     out += ["## 1. Release and provenance", "",
             "| Item | Value |", "| --- | --- |",

@@ -22,3 +22,11 @@ Appended by `scripts/apply_cdm_ddl.py`. Times are UTC.
 | 2026-12-03T07:55:09+00:00 | indices | cdm_mimic | ran | 71 | 0.81 | 49/49 objects present |
 | 2026-12-03T07:55:15+00:00 | foreign_keys | cdm_mimic | ran | 156 | 0.25 | 156/156 objects present |
 | 2026-12-03T11:16:59+00:00 | schemas | all | ran | 20 | 0.12 | 10 schemas present |
+| 2026-12-04T12:44:20+00:00 | drop_foreign_keys | cdm_mimic | ran | 156 | 0.17 | 156 dropped |
+| 2026-12-04T12:44:21+00:00 | drop_foreign_keys | vocab | ran | 22 | 0.12 | 22 dropped |
+| 2026-12-04T12:44:21+00:00 | drop_indices | vocab | ran | 21 | 0.13 | 21 dropped |
+| 2026-12-04T12:44:22+00:00 | drop_primary_keys | vocab | ran | 5 | 0.12 | 5 dropped |
+| 2026-12-04T12:46:47+00:00 | primary_keys | vocab | ran | 5 | 1.48 | 5/5 objects present |
+| 2026-12-04T12:50:43+00:00 | indices | vocab | ran | 31 | 235.15 | 21/21 objects present |
+| 2026-12-04T12:51:58+00:00 | foreign_keys | vocab | ran | 22 | 74.64 | 22/22 objects present |
+| 2026-12-04T12:54:46+00:00 | foreign_keys | cdm_mimic | ran | 156 | 4.06 | 156/156 objects present |

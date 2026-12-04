@@ -305,7 +305,7 @@ sources:
       mode: manual
 
   athena_vocabulary:
-    title: OHDSI Standardized Vocabularies, Athena bundle OMOP_RWE_CDM54_2026-12
+    title: OHDSI Standardized Vocabularies, Athena bundle OMOP_RWE_CDM54_2026-12_oncology
     version: v20260829
     custodian: OHDSI (Athena)
     landing_page: https://athena.ohdsi.org
@@ -318,15 +318,27 @@ sources:
     role: vocabulary
     enabled: false
     notes: >-
-      Requested by the project owner on 2026-12-02 (Athena account). The download link is personal
-      and is never stored. Extracted files verified against the zip by name, size and CRC-32
-      (docs/evidence/vocab_bundle_verification.md, PASS, 12 members). Never committed.
+      Requested by the project owner on 2026-12-04 (Athena account): the same release v20260829 as the first
+      bundle, with 26 vocabularies: the 24 of the first bundle plus ICDO3 and Cancer Modifier, which the
+      secondary-neoplasm codes of Week 4 decision D4 need. CPT4 not requested. The download link is personal and
+      is never stored. Downloaded in a browser (1,034,398,568 bytes, the size the server reports; two browser copies
+      have the same SHA-256). Two downloads with curl.exe were not used: the chunked response ended about 4.8 MB
+      early (1,029,577,520 and 1,029,577,445 bytes) and Python zipfile found no central directory. The extracted
+      files are compared with the browser copy by name, size and CRC-32
+      (docs/evidence/vocab_bundle_verification.md). Never committed.
     retrieval:
       mode: manual
-      zip_name: "vocabulary_download_v5_{6e5013a3-f07a-4c92-a7fd-b2e16de6e2ed}_1796218768519.zip"
-      zip_bytes: 1008212750
-      zip_sha256: a2a5ee83ad20b7ceca4d32e69f56ec49a9b4f4b029d62e8ea561c4fad3bcaa5b
-      extracted_to: vocab/athena_v20260829
+      zip_name: "vocabulary_download_v5_{692dee21-9323-4c83-935a-b5bea03008f7}_1796354684342.zip"
+      zip_bytes: 1034398568
+      zip_sha256: d7b5fe84466bb9b66e50679c287b5a3d7588a7c87ad907c19fe5674c5c6ea631
+      extracted_to: vocab/athena_v20260829_onc
+    previous:
+      - title: OHDSI Standardized Vocabularies, Athena bundle OMOP_RWE_CDM54_2026-12 (2026-12-02, 24 vocabularies)
+        zip_name: "vocabulary_download_v5_{6e5013a3-f07a-4c92-a7fd-b2e16de6e2ed}_1796218768519.zip"
+        zip_bytes: 1008212750
+        zip_sha256: a2a5ee83ad20b7ceca4d32e69f56ec49a9b4f4b029d62e8ea561c4fad3bcaa5b
+        extracted_to: vocab/athena_v20260829
+        replaced: "2026-12-04, Week 4 Task 2b (rollback: docs/runbooks/cdm_ddl_execution_order.md)"
 
   mimic_iv_full:
     title: MIMIC-IV (full)

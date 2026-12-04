@@ -72,6 +72,49 @@ ICD10CM 99.7%, ICD9CM 99.9%, ICD10PCS 100%, ICD9Proc 99.1%, HCPCS 97.9%, **NDC 6
 claims data (CMS DE-SynPUF) will therefore need a mapping-rate report and a rule for unmapped codes
 (`concept_id 0`).
 
+## Vocabulary refresh: a new Athena release over a loaded CDM (Week 4 Task 2b)
+
+A refresh replaces every vocabulary table while `cdm_mimic` holds data that points at it. `load_vocabulary.py`
+refuses to run while `vocab` has foreign keys, and PostgreSQL refuses to `TRUNCATE` `vocab.concept` while a CDM
+foreign key references it, so the constraints come off first and go back in the approved order afterwards.
+Concept IDs are never deleted from the OHDSI vocabularies (a retired concept keeps its row with an
+`invalid_reason`), so the strict foreign keys of `cdm_mimic` must validate against the new release; if one does
+not, the step fails in one transaction and reports it.
+
+The new bundle goes to its own folder, so the old one stays for a rollback: `vocab\athena_v<YYYYMMDD>`, or with a
+suffix when Athena serves the same release with other vocabularies (`athena_v20260829_onc`, Week 4 Task 2b). Record
+the bundle in `config/sources/source_registry.yaml` (`athena_vocabulary`: zip name, bytes, SHA-256 from the
+verification, folder; the old bundle under `previous`) before the validation, whose first check compares them.
+
+```powershell
+# 0. new release extracted to vocab\athena_v<YYYYMMDD>; prove the files came from the zip
+.\.venv\Scripts\python.exe scripts\verify_vocab_bundle.py --zip "<zip path>" --dir vocab\athena_v<YYYYMMDD>
+# 1. constraints off (each step one transaction per schema; a second run is skipped)
+.\.venv\Scripts\python.exe scripts\apply_cdm_ddl.py --step foreign_keys --schema cdm_mimic vocab --drop
+.\.venv\Scripts\python.exe scripts\apply_cdm_ddl.py --step indices --schema vocab --drop
+.\.venv\Scripts\python.exe scripts\apply_cdm_ddl.py --step primary_keys --schema vocab --drop
+# 2. load and validate the new release
+.\.venv\Scripts\python.exe scripts\load_vocabulary.py --release athena_v<YYYYMMDD>
+.\.venv\Scripts\python.exe scripts\validate_vocabulary.py --release athena_v<YYYYMMDD> --stage pre-keys
+# 3. constraints back, vocabulary first, then the CDM (strict)
+.\.venv\Scripts\python.exe scripts\apply_cdm_ddl.py --step primary_keys --schema vocab
+.\.venv\Scripts\python.exe scripts\apply_cdm_ddl.py --step indices --schema vocab
+.\.venv\Scripts\python.exe scripts\apply_cdm_ddl.py --step foreign_keys --schema vocab
+.\.venv\Scripts\python.exe scripts\validate_vocabulary.py --release athena_v<YYYYMMDD> --stage post-keys
+.\.venv\Scripts\python.exe scripts\apply_cdm_ddl.py --step foreign_keys --schema cdm_mimic
+```
+
+Then everything that read the old release runs again, in this order: `custom_mappings.py` (the reviewed custom map
+is checked against the new release and written again), vocabulary snapshot (it copies the custom map; it rewrites
+when the release string changes, and a bundle of the same release needs `--force`), `mapping_rate.py` (new
+projections; they become the reconciliation's expected values), OMOP build, reconciliation, Achilles,
+DataQualityDashboard.
+
+Rollback: the previous release stays in `vocab\athena_v20260829`. Put its `previous` entry back as the registry's
+current bundle, then steps 1–3 with that release name restore it; a failed load leaves a mix of releases and must be
+rolled back before any build. `cdm_synpuf` and `cdm_synthea` have no
+constraints yet; the reference schemas carry their own vocabulary tables and are not touched.
+
 `cdm_source`: the vocabulary schema has no `cdm_source` table. Each CDM built by this project writes its
 `cdm_source` row in its ETL (Week 3) with `vocabulary_version` read from `vocab.vocabulary`
 (`vocabulary_id = 'None'`, currently `v5.0 29-AUG-26`) and `cdm_version_concept_id = 756265`

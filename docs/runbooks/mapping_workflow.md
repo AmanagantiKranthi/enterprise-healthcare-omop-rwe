@@ -93,6 +93,13 @@ Steps 1–4 are manual, once per scan report. The field arrows are generated fro
    $md = 'mappings\rabbit_in_a_hat\mimic_iv_demo_md'; $sub = "$md\mimic_iv_demo_etl_from_specs.json.gz"
    if (Test-Path -LiteralPath $sub) { Move-Item -Force -Path "$sub\*" -Destination $md; Remove-Item -LiteralPath $sub }
    ```
+   Without the GUI (Week 4): `scripts/RiahMarkdown.java` calls the same generator class on the specs file, after
+   discarding the scan report's value counts. It needs a JDK 11+ and a display (`xvfb-run` on Linux):
+   ```powershell
+   java -cp "tools\WhiteRabbit_v1.0.0\repo\*" scripts\RiahMarkdown.java mappings\rabbit_in_a_hat\mimic_iv_demo_etl_from_specs.json.gz mappings\rabbit_in_a_hat\mimic_iv_demo_md
+   ```
+   The Week 4 document was made this way on Linux (OpenJDK 21, Xvfb) from a copy of the specs file whose counts had
+   been discarded first; two runs gave identical files.
 8. Remove data values from the export before it is committed:
    `.\.venv\Scripts\python.exe scripts\sanitize_riah_markdown.py mappings\rabbit_in_a_hat\mimic_iv_demo_md`
 
