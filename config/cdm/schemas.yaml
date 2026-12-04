@@ -59,6 +59,11 @@ schemas:
     purpose: Achilles and DataQualityDashboard results; tables are created by those tools
     table_set: none
 
+  gold:
+    purpose: Gold marts for descriptive RWE analytics on the OMOP CDM; tables are created by scripts/rwe_t2dm.py
+    table_set: none
+    # Local PostgreSQL first; the same marts move to Amazon Redshift in the AWS phase (ADR-006).
+
   ref_synthea27nj:
     purpose: Pre-converted OMOP CDM 5.4 reference (OHDSI Eunomia Synthea27Nj); validation only, not built by this project
     cdm_version: "5.4"

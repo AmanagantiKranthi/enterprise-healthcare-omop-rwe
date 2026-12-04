@@ -13,6 +13,8 @@ CREATE SCHEMA IF NOT EXISTS cdm_synthea;
 COMMENT ON SCHEMA cdm_synthea IS '[OMOP CDM 5.4] OMOP CDM 5.4 built by this project from a locally generated Synthea population (synthetic EHR)';
 CREATE SCHEMA IF NOT EXISTS results;
 COMMENT ON SCHEMA results IS 'Achilles and DataQualityDashboard results; tables are created by those tools';
+CREATE SCHEMA IF NOT EXISTS gold;
+COMMENT ON SCHEMA gold IS 'Gold marts for descriptive RWE analytics on the OMOP CDM; tables are created by scripts/rwe_t2dm.py';
 CREATE SCHEMA IF NOT EXISTS ref_synthea27nj;
 COMMENT ON SCHEMA ref_synthea27nj IS '[OMOP CDM 5.4] Pre-converted OMOP CDM 5.4 reference (OHDSI Eunomia Synthea27Nj); validation only, not built by this project';
 CREATE SCHEMA IF NOT EXISTS ref_mimic_omop;
