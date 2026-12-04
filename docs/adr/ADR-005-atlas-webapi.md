@@ -38,7 +38,10 @@ Option B with the Broadsea-pinned versions (WebAPI 2.15.2, ATLAS 2.15.0), pinned
   ATLAS' nginx serves WebAPI under `/WebAPI/` (`docker/atlas/nginx-default.conf`), as Broadsea does with Traefik.
   WebAPI's own port is not published. WebAPI security provider `DisabledSecurity`.
   (First version, 2026-12-04, `104d7c3`: WebAPI on its own port 18080 with CORS; the browser pane used for the
-  checks blocked the cross-port requests with `net::ERR_BLOCKED_BY_CLIENT`, and one origin removes CORS altogether.)
+  checks blocked the cross-port requests with `net::ERR_BLOCKED_BY_CLIENT`, and one origin removes CORS altogether.
+  After `3aa5fff`, ATLAS loads source MIMIC in that browser pane; the first page load after the restart still showed
+  "Unable to connect" and a reload fixed it, so the first failure may also have come from the pane, not only from
+  CORS. One origin is kept because it is Broadsea's layout and needs no CORS.)
 - `results.achilles_result_concept_count` (ATLAS record counts) is rebuilt from the Achilles results with WebAPI's
   own DDL after every Achilles run (`scripts/setup_webapi.py counts`).
 

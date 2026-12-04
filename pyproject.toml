@@ -28,6 +28,11 @@ select = ["E", "F", "W", "I", "B", "UP", "S"]
 # setup_webapi.py: SQL from module constants and checked identifiers; the only value is a password that must match
 # [A-Za-z0-9_-]{16,} (S608). HTTP only to the fixed 127.0.0.1 WebAPI and ATLAS URLs of ADR-005 (S310).
 "scripts/setup_webapi.py" = ["S608", "S310"]
+# cohorts.py: the SQL is a committed file (sql/cohorts/<key>_check.sql) plus an integer cohort id (S608).
+"scripts/cohorts.py" = ["S608"]
+# rwe_t2dm.py: SQL from a committed file and module constants; the integer cohort id comes from the database and the
+# cohort name from config/cohorts/t2dm.json, quoted with literal() (S608).
+"scripts/rwe_t2dm.py" = ["S608"]
 # Tests: assert is the test idiom (S101); fixtures use obviously fake passwords (S105/S106).
 "tests/**" = ["S101", "S105", "S106"]
 

@@ -114,9 +114,9 @@ VALUES (nextval('{w}.source_sequence'), '{SOURCE_NAME}', '{SOURCE_KEY}', '{url}'
 """
 
 
-def http(url: str, body: object | None = None, timeout: int = 120) -> tuple[int, str]:
+def http(url: str, body: object | None = None, timeout: int = 120, method: str | None = None) -> tuple[int, str]:
     data = json.dumps(body).encode("utf-8") if body is not None else None
-    request = urllib.request.Request(url, data=data, method="POST" if data else "GET",
+    request = urllib.request.Request(url, data=data, method=method or ("POST" if data else "GET"),
                                      headers={"Content-Type": "application/json", "Accept": "*/*"})
     try:
         with urllib.request.urlopen(request, timeout=timeout) as response:

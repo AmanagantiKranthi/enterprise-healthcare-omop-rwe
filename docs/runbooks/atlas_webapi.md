@@ -12,6 +12,13 @@ results must exist first (`docs/runbooks/pipeline_mimic_iv_demo.md`).
 | 5 | Results tables, record counts, source | `.\.venv\Scripts\python.exe scripts\setup_webapi.py wait results counts source` | each step `OK` (the first WebAPI start runs its Flyway migrations, 1–3 minutes) |
 | 6 | Verify | `.\.venv\Scripts\python.exe scripts\setup_webapi.py verify` | `docs/evidence/webapi_atlas.md` PASS |
 | 7 | Use | ATLAS at http://127.0.0.1:18081/atlas/ (WebAPI behind it: http://127.0.0.1:18081/WebAPI/info) | Data Sources shows `MIMIC-IV Clinical Database Demo 2.2 (cdm_mimic)` |
+| 8 | Cohorts | `.\.venv\Scripts\python.exe scripts\cohorts.py upsert generate check` | each cohort `PASS`; `docs/evidence/cohort_<key>.md` |
+
+Cohort definitions are kept in Git as `config/cohorts/<key>.json` (CIRCE expression). `upsert` creates or updates
+the WebAPI definition with the same name (unchanged files are not saved again; the WebAPI description ends with the
+file's SHA-256) and writes the OHDSI SQL WebAPI generates to `sql/cohorts/<key>.sql`. `check` compares
+`results.cohort` with a second implementation, `sql/cohorts/<key>_check.sql`, row by row. A definition changed in
+ATLAS is overwritten by the next `upsert`: change the JSON (ATLAS → Export → JSON) instead.
 
 After every Achilles run: `setup_webapi.py counts` (record counts in ATLAS come from Achilles).
 
@@ -25,6 +32,9 @@ project database.
 | --- | --- | --- |
 | WebAPI exits at start, log `password authentication failed for user "ohdsi_webapi"` | `.env.webapi` changed after `roles`, or `roles` not run | `setup_webapi.py roles` (sets the password from `.env.webapi`), then `docker compose … up -d` |
 | `setup_webapi.py wait` times out | Flyway migration error or the database is down | `docker logs ohdsi-webapi --tail 100` |
-| ATLAS shows "Unable to connect to an instance of the WebAPI" | WebAPI still starting, or ATLAS' nginx cannot reach `ohdsi-webapi` | Wait for `setup_webapi.py wait`; `docker logs ohdsi-atlas --tail 50` |
+| ATLAS shows "Unable to connect to an instance of the WebAPI" | WebAPI still starting, or ATLAS' nginx cannot reach `ohdsi-webapi` | Wait for `setup_webapi.py wait`, then reload the page (seen once after a restart: a reload fixed it); `docker logs ohdsi-atlas --tail 50` |
+| ATLAS opens a "License Agreement" dialog (SNOMED International SNOMED CT Browser and HemOnc) | ATLAS 2.15.0 asks every browser to accept it before use, and again 30 days after an acceptance (ATLAS `js/config/terms-and-conditions.js`) | The user reads it and decides; no script or agent accepts it. Reject leaves the ATLAS pages unusable; `scripts/cohorts.py` and `setup_webapi.py` use WebAPI directly and do not need it |
 | ATLAS record counts are empty | `results.achilles_result_concept_count` missing or old | `setup_webapi.py counts` |
+| `cohorts.py check` FAIL, rows only in SQL or only in WebAPI | The JSON and `<key>_check.sql` disagree, or the cohort was generated before the last `upsert` | Run `upsert generate check` together; then compare the two definitions rule by rule |
+| `cohorts.py generate` fails, `failMessage` in the output | SQL error on the source, often a missing results table | `setup_webapi.py results`; `docker logs ohdsi-webapi --tail 100` |
 | Port 18081 in use | Another local tool | Change the compose port and `WEBAPI` / `ATLAS` / `SECURITY_ORIGIN` / `WEBAPI_URL` together |
