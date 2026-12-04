@@ -34,8 +34,11 @@ Option B with the Broadsea-pinned versions (WebAPI 2.15.2, ATLAS 2.15.0), pinned
   creates there but cannot change or drop the Achilles and DQD tables. Default privileges keep tables that Achilles
   re-creates readable. Its login is in the git-ignored `.env.webapi` (random password, `scripts/init_webapi_env.py`).
 - Source `MIMIC` with four daimons: CDM `cdm_mimic`, Vocabulary `vocab`, Results `results`, Temp `webapi_temp`.
-- Local only: WebAPI on `127.0.0.1:18080`, ATLAS on `127.0.0.1:18081` (ports 80 and 8080 are often used by other
-  local tools); WebAPI security provider `DisabledSecurity`, CORS limited to the ATLAS origin.
+- Local only, one origin: ATLAS on `127.0.0.1:18081` (ports 80 and 8080 are often used by other local tools), and
+  ATLAS' nginx serves WebAPI under `/WebAPI/` (`docker/atlas/nginx-default.conf`), as Broadsea does with Traefik.
+  WebAPI's own port is not published. WebAPI security provider `DisabledSecurity`.
+  (First version, 2026-12-04, `104d7c3`: WebAPI on its own port 18080 with CORS; the browser pane used for the
+  checks blocked the cross-port requests with `net::ERR_BLOCKED_BY_CLIENT`, and one origin removes CORS altogether.)
 - `results.achilles_result_concept_count` (ATLAS record counts) is rebuilt from the Achilles results with WebAPI's
   own DDL after every Achilles run (`scripts/setup_webapi.py counts`).
 
@@ -47,3 +50,6 @@ Option B with the Broadsea-pinned versions (WebAPI 2.15.2, ATLAS 2.15.0), pinned
 - The source credentials are stored by WebAPI in `webapi.source` in clear text (jasypt disabled), readable by the
   database owner and `ohdsi_webapi`; they are the same login as `.env.webapi`, which can read but not change the CDM.
 - Moving to WebAPI/ATLAS 3.x later is a separate decision once Broadsea supports it.
+- The image `ohdsi/webapi:2.15.2` reports version `2.15.1` (`/WebAPI/info`: artifact `WebAPI 2.15.1-SNAPSHOT`, branch
+  `2.15.2`, commit `4ba4a0a7`): the release tag's `pom.xml` still says `2.15.1-SNAPSHOT`. The digest pin identifies
+  the image; the evidence records both.

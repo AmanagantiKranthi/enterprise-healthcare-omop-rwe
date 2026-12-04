@@ -40,7 +40,7 @@ import _pg  # noqa: E402
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 ROLE = "ohdsi_webapi"
-WEBAPI = "http://127.0.0.1:18080/WebAPI"
+WEBAPI = "http://127.0.0.1:18081/WebAPI"  # through ATLAS' web server (one origin, ADR-005)
 ATLAS = "http://127.0.0.1:18081/atlas/"
 SOURCE_KEY = "MIMIC"
 SOURCE_NAME = "MIMIC-IV Clinical Database Demo 2.2 (cdm_mimic)"
@@ -250,7 +250,8 @@ def step_verify() -> int:
         "| Item | Value |",
         "| --- | --- |",
         f"| Status | **{'PASS' if ok else 'FAIL'}** ({sum(c[1] for c in checks)}/{len(checks)} checks) |",
-        f"| WebAPI | {version} at `{WEBAPI}/` (local only, 127.0.0.1; security provider DisabledSecurity, ADR-005) |",
+        f"| WebAPI | {version} at `{WEBAPI}/`, served by ATLAS' web server (local only, 127.0.0.1; security provider "
+        "DisabledSecurity, ADR-005) |",
         f"| ATLAS | `{ATLAS}` |",
         f"| Source | `{SOURCE_KEY}`: CDM `cdm_mimic`, vocabulary `vocab`, results `results`, temp `webapi_temp`; "
         f"database role `{ROLE}` |",

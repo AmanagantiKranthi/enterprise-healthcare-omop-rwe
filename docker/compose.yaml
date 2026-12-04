@@ -103,8 +103,9 @@ services:
 
   # OHDSI WebAPI 2.15.2 and ATLAS 2.15.0 (the versions Broadsea 3.5 pins), on this project's database (ADR-005):
   # WebAPI keeps its own tables in schema `webapi` and reads cdm_mimic / vocab / results as role `ohdsi_webapi`,
-  # whose login is in the git-ignored ../.env.webapi (scripts/init_webapi_env.py). Local only: ports bound to
-  # 127.0.0.1, WebAPI security disabled. Set-up and checks: docs/runbooks/atlas_webapi.md.
+  # whose login is in the git-ignored ../.env.webapi (scripts/init_webapi_env.py). ATLAS' web server also serves
+  # WebAPI under /WebAPI/ (one origin, docker/atlas/nginx-default.conf), so only 127.0.0.1:18081 is published.
+  # WebAPI security disabled (local only). Set-up and checks: docs/runbooks/atlas_webapi.md.
   #   docker compose -f docker/compose.yaml --profile atlas up -d
   ohdsi-webapi:
     profiles: ["atlas"]
@@ -132,8 +133,6 @@ services:
     depends_on:
       omop-postgres:
         condition: service_healthy
-    ports:
-      - "127.0.0.1:18080:8080"
     read_only: true
     tmpfs:
       - /tmp
@@ -145,13 +144,15 @@ services:
     image: ohdsi/atlas:2.15.0@sha256:6814e8c5b5366b50bc197b1eb2881689e5852784742b91b9636eec514f5a555e
     container_name: ohdsi-atlas
     environment:
-      WEBAPI_URL: http://127.0.0.1:18080/WebAPI/
+      WEBAPI_URL: http://127.0.0.1:18081/WebAPI/
       ATLAS_INSTANCE_NAME: OMOP RWE lakehouse (local)
       ATLAS_USER_AUTH_ENABLED: "false"
     depends_on:
       - ohdsi-webapi
     ports:
       - "127.0.0.1:18081:8080"
+    volumes:
+      - ./atlas/nginx-default.conf:/etc/nginx/conf.d/default.conf:ro
     mem_limit: 512m
     restart: "no"
 
