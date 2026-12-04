@@ -5,7 +5,7 @@ Bronze → Silver → OMOP CDM v5.4 → data quality gate → Gold, with OHDSI t
 (Athena, WhiteRabbit, Rabbit-in-a-Hat, Usagi, Achilles, DataQualityDashboard, ATLAS) and an
 AWS deployment path (S3, Glue, Glue Data Catalog, Redshift, Terraform).
 
-> Status: **Week 4 complete (2026-12-04, report: `docs/reports/week_4_report.md`)** — MIMIC-IV Demo (hosp module) runs through Bronze → Silver → OMOP CDM 5.4 `cdm_mimic` with PySpark: 12 tables from 12 tested specs (persons, visits, conditions, procedures, measurements, observations, drugs, deaths, eras, observation periods), routed by the standard concept's domain, reconciled 36/36 against an independent SQL implementation, and checked with Achilles and DataQualityDashboard (0 errors, every failure explained). Vocabulary: Athena v20260829 with Cancer Modifier, refreshed over the loaded CDM. Run order: `docs/runbooks/pipeline_mimic_iv_demo.md`. Earlier weeks: `docs/reports/week_3_report.md`, `docs/reports/week_2_report.md`. Nothing below is claimed as done unless the evidence column says so.
+> Status: **Week 5 complete (2026-12-04, report: `docs/reports/week_5_report.md`)** — OHDSI WebAPI 2.15.2 and ATLAS 2.15.0 run on the project database (least-privilege role, one origin on 127.0.0.1); a Type 2 diabetes cohort defined as CIRCE JSON in Git is generated through WebAPI and matches an independent SQL implementation row by row; a Gold mart (`gold.t2dm_patient`) feeds a descriptive RWE report with small-cell suppression (`docs/analysis/rwe_t2dm.md`). Weeks 1–4: MIMIC-IV Demo (hosp module) through Bronze → Silver → OMOP CDM 5.4 `cdm_mimic` with PySpark, 12 tables from 12 tested specs, reconciled 36/36, Achilles and DataQualityDashboard (0 errors). Run order: `docs/runbooks/pipeline_mimic_iv_demo.md`, then `docs/runbooks/atlas_webapi.md` and `docs/runbooks/rwe_t2dm.md`. Earlier weeks: `docs/reports/`. Nothing below is claimed as done unless the evidence column says so.
 
 ## Evidence table
 
@@ -36,7 +36,9 @@ AWS deployment path (S3, Glue, Glue Data Catalog, Redshift, Terraform).
 | Vocabulary mapping-rate analysis: MIMIC diagnoses, ICD procedures, HCPCS, NDC (→ standard concepts), with routing by domain; Usagi review of unmapped diagnosis codes; OHDSI/MIMIC custom mappings as SOURCE_TO_CONCEPT_MAP | Yes | Yes: diagnoses gate PASS (projected `condition_occurrence` 3,945 rows, 1.04% concept_id 0); 23 Usagi decisions (10 since mapped by the Cancer Modifier bundle); custom map 3,901 rows, every target valid and standard in the release | Yes | — | `scripts/mapping_rate.py`, `scripts/custom_mappings.py`, `config/mappings/coverage.yaml`, `docs/evidence/mapping_rate_mimic_iv_demo.md`, `docs/evidence/custom_mappings_mimic_iv_demo.md` |
 | Rabbit-in-a-Hat ETL design document, generated from the YAML specs | Yes | Yes: 36 table / 248 field arrows from the 12 tested specs; Markdown from Rabbit-in-a-Hat v1.0.0's generator (11 table sections, 37 diagrams), value counts discarded, sanitized | Yes | — | `scripts/build_riah_spec.py`, `scripts/RiahMarkdown.java`, `mappings/rabbit_in_a_hat/mimic_iv_demo_md/index.md` |
 | Claims ETL (CMS DE-SynPUF) | No | — | — | — | — |
-| Type 2 diabetes RWE cohort | No | — | — | — | — |
+| OHDSI WebAPI 2.15.2 and ATLAS 2.15.0 on `cdm_mimic` (images pinned by digest; least-privilege role `ohdsi_webapi`; ATLAS' nginx serves `/WebAPI/`, one origin on 127.0.0.1) | Yes | Yes: `setup_webapi.py verify` 9/9 (version, source, vocabulary, Achilles dashboard, record count WebAPI = SQL, privileges, results tables, ATLAS); unit tests for the SQL builders | Yes | — | `scripts/setup_webapi.py`, `docker/compose.yaml`, `docs/evidence/webapi_atlas.md`, ADR-005 |
+| Type 2 diabetes cohort as code (CIRCE JSON in Git → WebAPI create/update, generate on MIMIC; WebAPI's OHDSI SQL saved for review) | Yes | Yes: diagnostics without critical issues; 29 persons; independent SQL implementation 0/0 differences; recomputed with DuckDB from Parquet: equal | Yes | — | `config/cohorts/t2dm.json`, `scripts/cohorts.py`, `sql/cohorts/`, `docs/evidence/cohort_t2dm.md` |
+| Gold mart `gold.t2dm_patient` and descriptive RWE report (follow-up, visits, HbA1c, ATC A10 medication classes; small-cell and complementary suppression) | Yes | Yes: 6/6 consistency checks against `results.cohort`, `measurement` and the vocabulary; all 52 report values recomputed with DuckDB: equal; unit tests for the suppression rules | Yes | — (Redshift in the AWS phase) | `sql/gold/rwe_t2dm.sql`, `scripts/rwe_t2dm.py`, `docs/evidence/rwe_t2dm.md`, `docs/analysis/rwe_t2dm.md`, ADR-006 |
 | AWS infrastructure (Terraform) | No | — | — | — | — |
 
 ## Data sources
@@ -56,6 +58,7 @@ See `config/sources/source_registry.yaml` for licences, versions and checksums.
 - No dataset, vocabulary file or derived healthcare data is ever committed (`.gitignore`).
 - Datasets are fetched by script; every file is verified with SHA-256 and recorded in a manifest.
 - Credentialed or licensed sources are never downloaded by script.
+- Evidence files hold aggregate counts only: counts from 1 to 4 are shown as `<5`, and a count that would give such a count away (through a total or the other cells) is hidden.
 - This project uses HIPAA-aligned controls; it does **not** claim HIPAA compliance or certification.
 
 ## Quick start (Windows PowerShell 5.1)

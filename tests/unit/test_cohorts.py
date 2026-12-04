@@ -29,6 +29,13 @@ def test_percent_is_suppressed_with_small_counts(cohorts):
     assert cohorts.percent(None, None) == "-"
 
 
+def test_base_count_is_hidden_when_a_rule_removes_few_events(cohorts):
+    assert cohorts.base_hidden(30, [29, 29])  # 1 event removed would be revealed
+    assert not cohorts.base_hidden(30, [30, 30])
+    assert not cohorts.base_hidden(30, [20, 20])
+    assert not cohorts.base_hidden(None, [None])
+
+
 def test_webapi_description_carries_the_config_digest(cohorts):
     d = cohorts.definitions()["t2dm"]
     assert len(d["source_digest"]) == 64
