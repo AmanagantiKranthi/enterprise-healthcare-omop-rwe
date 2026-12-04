@@ -2,8 +2,16 @@
 # Validated by scripts/validate_mapping_specs.py against the DDL, the staging schema and the vocabulary.
 spec: observation
 source: mimic_iv_demo
-status: reviewed                    # draft -> reviewed -> implemented -> tested; gate: quality/reconcile.py
+status: tested                      # draft -> reviewed -> implemented -> tested; gate: quality/reconcile.py
 version: 1.0.0
+tested:                             # implemented in omop_lakehouse.omop (Week 4 Task 7)
+  on: "2026-12-03"
+  commit: bec507c
+  evidence: >-
+    Reconciliation PASS 36/36 on the project machine (docs/evidence/reconciliation_mimic_iv_demo.md): every
+    row recomputed in SQL from staging, vocabulary and the custom map, 0 differences; row counts equal the
+    expected values written before the build; 2 rebuilds identical. OMOP build gates PASS
+    (docs/evidence/omop_cdm_mimic.md).
 review:
   reviewed_by: mentor, under the project owner's delegation of 2026-12-03 ("all approvals granted", Week 4 plan)
   reviewed_on: "2026-12-03"

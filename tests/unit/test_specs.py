@@ -19,7 +19,7 @@ def test_week3_specs_are_reviewed_and_tested(table, version):
                                    "drug_exposure", "death", "condition_era", "drug_era"])
 def test_week4_specs_are_reviewed_under_the_delegation(table):
     spec = load_spec("mimic_iv_demo", table)
-    assert spec["status"] in ("reviewed", "implemented", "tested")
+    assert spec["status"] == "tested" and spec["tested"]["commit"] == "bec507c"
     assert spec["review"]["reviewed_by"].startswith("mentor, under the project owner's delegation")
     decided = {d["id"] for d in spec.get("decisions", [])}
     assert set(spec["review"]["approved_decisions"]) <= decided | {"O-1", "O-2", "O-3"}
