@@ -91,8 +91,10 @@ def copy_outputs(lake, job_run_id: str, started: float) -> list[str]:
 
 
 def main() -> int:
-    args = getResolvedOptions(sys.argv, ["JOB_RUN_ID", "step", "source", "bundle", "git_commit", "s3_prefix",
-                                         "s3_suffix", "catalog_database"])
+    # JOB_RUN_ID is not asked for: getResolvedOptions always adds Glue's reserved --JOB_RUN_ID itself (asking again
+    # fails with "conflicting option string") and returns it with the other values.
+    args = getResolvedOptions(sys.argv, ["step", "source", "bundle", "git_commit", "s3_prefix", "s3_suffix",
+                                         "catalog_database"])
     started = time.time()
     unpack(args["bundle"])
     os.environ.update(OMOP_REPO_ROOT=str(ROOT), OMOP_LAKE="s3", OMOP_S3_PREFIX=args["s3_prefix"],
@@ -116,7 +118,7 @@ def main() -> int:
                                "person")["target"]["schema"]
         names = register(spark, lake, args["catalog_database"], layer, source)
         print(f"catalog {args['catalog_database']}: {len(names)} tables")
-    print("outputs:", ", ".join(copy_outputs(lake, args["JOB_RUN_ID"], started)))
+    print("outputs:", ", ".join(copy_outputs(lake, args.get("JOB_RUN_ID") or "unknown-run", started)))
     if code != 0:
         raise RuntimeError(f"step {args['step']} failed (exit {code}); evidence copied to the artifacts bucket")
     return code
