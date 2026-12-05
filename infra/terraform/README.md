@@ -1,0 +1,55 @@
+# Terraform: AWS infrastructure
+
+Decisions: `docs/adr/ADR-008-aws-deployment.md`. Region `ap-south-1`. Every resource name starts with
+`omop-lakehouse-`; the stack never reads or changes the account's other resources.
+
+## Layout
+
+| Path | Contents |
+| --- | --- |
+| `modules/secure_bucket/` | One private S3 bucket: ACLs disabled, public access blocked, versioning, SSE-KMS with S3 Bucket Keys, TLS-only policy, non-KMS uploads denied (switchable; off for `audit`), lifecycle |
+| `envs/dev/` | The `dev` stack. Foundation (Week 7 Task 2): KMS keys `data` and `audit`, buckets `bronze`, `silver`, `cdm`, `artifacts`, `tfstate`, `audit`, the CloudTrail trail and the monthly budget. Glue and Redshift are added in Tasks 3–4 |
+
+## Who runs it
+
+IAM user in group `omop-lakehouse-deployers` (`PowerUserAccess` + inline policy `omop-lakehouse-iam`, ADR-008 AW-2),
+through the AWS CLI profile on the developer machine. Never the root user. Credentials stay in the AWS CLI
+configuration, never in this repository.
+
+## Inputs
+
+`envs/dev/terraform.tfvars` (git-ignored; copy `terraform.tfvars.example`): `account_id`, `budget_limit_usd`,
+`budget_alert_emails`. `provider "aws"` sets `allowed_account_ids`, so a plan against another account fails.
+
+`envs/dev/backend.tfbackend` (git-ignored; copy `backend.tfbackend.example`): state bucket, key, region, data KMS key,
+`use_lockfile = true`.
+
+## Commands (PowerShell, from `infra/terraform/envs/dev`)
+
+| Step | Command | Changes AWS |
+| --- | --- | --- |
+| Format check | `terraform fmt -check -recursive ..\..` | No |
+| Providers and backend | `terraform init -backend-config=backend.tfbackend` | No |
+| Static checks | `terraform validate` | No |
+| Plan, saved | `terraform plan -out foundation.tfplan` | No |
+| Apply the reviewed plan | `terraform apply foundation.tfplan` | Yes, only after the plan is reviewed |
+
+Windows PowerShell 5.1 splits an argument such as `-backend-config=backend.tfbackend` at the dot; quote it:
+`"-backend-config=backend.tfbackend"`.
+
+`.terraform.lock.hcl` is committed (pins the provider build); `*.tfplan`, `*.tfstate` and `terraform.tfvars` are
+git-ignored.
+
+## State
+
+The first apply ran with local state, because this stack creates the bucket that holds the state. The state then
+moved to the `tfstate` bucket (key `envs/dev/terraform.tfstate`) with
+`terraform init -migrate-state -force-copy -backend-config=backend.tfbackend`. The S3 backend locks with a `.tflock`
+object (`use_lockfile = true`; no DynamoDB table). `kms_key_id` must name the data key: with `encrypt = true` alone the
+backend asks for SSE-S3, which the bucket policy denies.
+
+## Teardown
+
+`terraform destroy` removes everything this stack created. Buckets that still hold objects are kept unless
+`force_destroy_buckets = true` is set for the final teardown. KMS keys go into a 7-day deletion window; a key
+pending deletion is not charged.

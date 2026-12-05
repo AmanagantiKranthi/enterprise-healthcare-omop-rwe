@@ -1,0 +1,120 @@
+# ADR-008: AWS deployment — account, identity, encryption, storage, audit and cost guardrails
+
+- Status: AW-1 to AW-9 and AW-11 Accepted (2026-12-05, delegated by the project owner: "all approvals granted, go
+  ahead"); AW-10 Proposed until Week 7 Task 4. Closes the open item of ADR-003 (Glue 5.1 vs 6.0).
+- Deciders: project owner (delegated), mentor
+- Scope: Week 7 (Phase D). The local platform (Weeks 1–6) stays the reference; AWS runs the same code.
+
+## Context
+
+- Account: the project owner's personal AWS account. It already holds 3 S3 buckets, 2 Glue databases, 1 budget and
+  an IAM group `dataengineeringstudents` that belong to other work. On 2026-12-05 it had no CloudTrail trail and no
+  Redshift Serverless workgroup (AWS CLI `describe-trails`: 0, `list-workgroups`: 0).
+- Deployer: IAM user `student01`, AWS CLI 2.43.0 with a long-lived access key on the developer machine,
+  Terraform 1.17.2. Until 2026-12-05 `student01` could not use IAM, Redshift Serverless, CloudTrail or Budgets.
+- Data: MIMIC-IV Clinical Database Demo 2.2 (open access), CMS DE-SynPUF Sample 1 (synthetic public use file),
+  the Athena vocabulary bundle `athena_v20260829_onc` (no CPT-4), and the CDMs built from them (ADR-002, ADR-007).
+
+## Decisions
+
+| Id | Topic | Decision | Why |
+| --- | --- | --- | --- |
+| AW-1 | Region | `ap-south-1` (Mumbai) for every regional resource | Closest region to the owner; AWS Glue 6.0 is available in every Glue region and Redshift Serverless offers the 4-RPU minimum in Mumbai (announced 2025-06-30) |
+| AW-2 | Identity | Deploy as `student01` through group `omop-lakehouse-deployers`: AWS managed `PowerUserAccess` + inline policy `omop-lakehouse-iam` (below). Service roles live under the IAM path `/omop-lakehouse/`. Root only for account-level tasks | `PowerUserAccess` allows every service but IAM, Organizations and Account management, and already includes `iam:CreateServiceLinkedRole`; the inline policy adds IAM management of the project's own roles and policies only and `iam:PassRole` of those roles only, so the deployer cannot change other IAM users, roles or policies |
+| AW-3 | Infrastructure as code | Terraform ≥ 1.10, provider `hashicorp/aws ~> 6.0` with the committed lock file; `infra/terraform/modules/` + `infra/terraform/envs/dev/`; `allowed_account_ids` set; `default_tags`; every apply runs a saved, reviewed plan; local state until the foundation exists, then the `tfstate` bucket with S3 native locking (`use_lockfile`) | Reproducible, reviewable changes; a plan against the wrong account fails; the state bucket cannot hold its own creation state |
+| AW-4 | Encryption | Two customer managed KMS keys: `alias/omop-lakehouse-dev-data` (data, artifact and state buckets; later Glue and Redshift) and `alias/omop-lakehouse-dev-audit` (CloudTrail logs). Automatic rotation on, 7-day deletion window. Key policies delegate to IAM (account statement); the audit key also lets CloudTrail generate data keys for this trail only (`aws:SourceArn`). Buckets use SSE-KMS with S3 Bucket Keys | Separate keys separate who can read data from who can read the audit trail; Bucket Keys cut KMS requests; customer managed keys give key policies and CloudTrail records of key use |
+| AW-5 | Storage | One bucket per layer: `bronze` (source files + ingestion manifests), `silver` (cleaned Parquet), `cdm` (OMOP CDM and vocabulary Parquet), `artifacts` (job code, wheels, Spark temporary files), `tfstate`, `audit`. Name `omop-lakehouse-dev-<layer>-<account-id>`. Every bucket (module `secure_bucket`): ACLs disabled, public access blocked, versioning, SSE-KMS, TLS-only, uploads asking for a non-KMS encryption denied (not on `audit`, see AW-6), noncurrent versions deleted after 30 days, incomplete multipart uploads aborted after 7 days. Object keys keep the local relative paths, so the code switches by root (`data/...` → `s3://...`) | Layer boundaries become access boundaries (a job role gets only the buckets it needs); the same code runs locally and on AWS |
+| AW-6 | Audit | One multi-region trail `omop-lakehouse-dev-trail`: management events (read and write) of every region, global service events, log file integrity validation, SSE-KMS with the audit key, logs kept 365 days. S3 data events are not recorded (see Consequences). The audit bucket does not deny non-KMS uploads: CloudTrail's documentation differs on whether digest files are written with SSE-S3 when the trail uses SSE-KMS, and such a deny would stop digest delivery (observed result recorded after the first digest file) | First trail in the account, so the first copy of management events is free; validation makes log tampering detectable |
+| AW-7 | Cost guardrails | Account-wide monthly cost budget `omop-lakehouse-dev-monthly-cost`, e-mail alerts at 50 %, 80 % and 100 % of actual cost and at 100 % of forecast (no budget actions). IAM access to the Billing console activated (root, 2026-12-05) so the deployer can read Budgets and Cost Explorer. Redshift: base and maximum capacity 4 RPU and a daily RPU-hour usage limit. Glue: smallest worker count, job timeouts, one concurrent run. Show the plan and a cost estimate before every apply; `terraform destroy` at the end of Week 7 | Budgets without actions are free; an account-wide budget also catches untagged or forgotten resources; Redshift and Glue are the only services here that can cost more than a few dollars |
+| AW-8 | Data in the cloud | Allowed: MIMIC-IV Demo raw files and its CDM; DE-SynPUF Sample 1 raw files and its CDM; the vocabulary tables of the Athena bundle, in the private `cdm` bucket only. Not allowed: full MIMIC-IV (no credentialed access, ADR-002), CPT-4 (no UMLS licence), any public bucket or share. Exported reports keep the small-cell suppression of ADR-006 | Open-access and synthetic data only; vocabulary content stays private to the account that downloaded it |
+| AW-9 | Glue version | AWS Glue 5.1 (Spark 3.5.6, Python 3.11, Scala 2.12, Java 17) | It is the runtime of the local Docker image (ADR-003), so the tested code is the deployed code. Glue 6.0 (Spark 4.1.1, Python 3.13, Scala 2.13) costs about 30 % less per DPU-hour and Glue 6.1 runs Spark 4.1.3 and Python 3.14, but Spark 4 changes behaviour; moving needs a Spark 4.1 local image and the golden and reconciliation tests first (follow-up) |
+| AW-10 | Gold warehouse (Proposed) | Amazon Redshift Serverless, base capacity 4 RPU, namespace encrypted with the data key, admin password managed by AWS Secrets Manager (no password in Terraform state), `COPY` from the `cdm` bucket's Parquet through a role under `/omop-lakehouse/`; network placement decided in Task 4 after inspecting the account's VPCs | Pay per second of query time; the 4-RPU minimum keeps a demo warehouse cheap |
+| AW-11 | Naming and tags | Prefix `omop-lakehouse-dev-`; tags `Project`, `Environment`, `ManagedBy`, `Repository` on everything, `Layer` and `DataClassification` on buckets. Resources without the prefix are never imported, changed or deleted | The account holds other work; the prefix and tags make ownership and cost attribution clear |
+
+Inline policy `omop-lakehouse-iam` on group `omop-lakehouse-deployers` (account ID replaced by `<account-id>`):
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "ManageProjectRolesAndPolicies",
+      "Effect": "Allow",
+      "Action": [
+        "iam:CreateRole", "iam:DeleteRole", "iam:GetRole", "iam:UpdateRole", "iam:UpdateAssumeRolePolicy",
+        "iam:TagRole", "iam:UntagRole", "iam:PutRolePolicy", "iam:GetRolePolicy", "iam:DeleteRolePolicy",
+        "iam:ListRolePolicies", "iam:AttachRolePolicy", "iam:DetachRolePolicy", "iam:ListAttachedRolePolicies",
+        "iam:ListInstanceProfilesForRole", "iam:CreatePolicy", "iam:DeletePolicy", "iam:GetPolicy",
+        "iam:GetPolicyVersion", "iam:ListPolicyVersions", "iam:CreatePolicyVersion", "iam:DeletePolicyVersion",
+        "iam:TagPolicy", "iam:UntagPolicy"
+      ],
+      "Resource": [
+        "arn:aws:iam::<account-id>:role/omop-lakehouse/*",
+        "arn:aws:iam::<account-id>:policy/omop-lakehouse/*"
+      ]
+    },
+    {
+      "Sid": "PassOnlyProjectRoles",
+      "Effect": "Allow",
+      "Action": "iam:PassRole",
+      "Resource": "arn:aws:iam::<account-id>:role/omop-lakehouse/*"
+    },
+    {
+      "Sid": "ReadIam",
+      "Effect": "Allow",
+      "Action": ["iam:Get*", "iam:List*"],
+      "Resource": "*"
+    }
+  ]
+}
+```
+
+IAM Access Analyzer policy validation in the console: 0 security findings, 0 errors, 0 warnings. A first draft had a
+fourth statement allowing `iam:CreateServiceLinkedRole` on any service-linked role; Access Analyzer warned about the
+wildcard, and `PowerUserAccess` already grants the action, so it was removed.
+
+## Cost estimate: foundation (before the first apply)
+
+| Item | Basis | Estimate per month |
+| --- | --- | ---: |
+| 2 KMS keys | USD 1 per key-month, prorated hourly; the first and second rotation each add USD 1 (first rotation after one year) | USD 2.00 |
+| KMS requests | 20,000 requests per month free across regions; S3 Bucket Keys | ~USD 0 |
+| CloudTrail | First copy of management events in each region free | USD 0 |
+| Audit bucket | Small compressed log files: PUT requests and storage | < USD 1 (estimate, checked in Cost Explorer after a week) |
+| Data buckets | Empty until the uploads of Task 3 | ~USD 0 |
+| Budget | Budgets without actions are free | USD 0 |
+| Total | | about USD 2–3 |
+
+Glue and Redshift estimates come with Tasks 3 and 4, from the AWS Price List API for `ap-south-1`. Public US East
+reference: Redshift Serverless USD 0.375 per RPU-hour, so USD 1.50 per hour of query time at 4 RPU.
+
+## Consequences
+
+- These are HIPAA-aligned technical safeguards (encryption, least privilege, audit logging). They are not a HIPAA
+  compliance claim: no Business Associate Agreement, no risk assessment, no formal review.
+- Known gaps, accepted for a demo with open and synthetic data: the deployer uses a long-lived access key (production:
+  IAM Identity Center with short-lived credentials); `student01` has no MFA yet (to add); S3 data events are not
+  recorded, so object reads are not audited (production with PHI: read and write data events on `bronze`, `silver`
+  and `cdm`); CloudTrail is not yet sent to CloudWatch Logs for alarms (Task 5).
+- `student01` is also in the pre-existing group `dataengineeringstudents`; its permissions are outside this project.
+- The account ID stays out of committed files: Terraform takes it from the git-ignored `terraform.tfvars` and
+  `backend.tfbackend`; documents write `<account-id>`.
+- Activating IAM access to Billing applies to the whole account: any IAM identity whose policies allow billing
+  actions can now open the Billing and Cost Management pages.
+- Budget alert e-mail: AWS Budgets requires recipients added on or after 2026-09-30 to verify their address before
+  alerts are delivered. The recipient was verified on 2026-12-05 (Budgets console: "1/1 email verified", 4 alerts).
+  The account also holds an older budget `AWS-Lakehouse-Monthly-Limit` (USD 5) that this project does not manage.
+- Teardown: KMS keys scheduled for deletion are not charged; buckets holding objects are kept unless
+  `force_destroy_buckets = true`.
+
+## References
+
+- AWS Glue versions: https://docs.aws.amazon.com/glue/latest/dg/release-notes.html; Glue 6.0 and 6.1 migration
+  guides: https://docs.aws.amazon.com/glue/latest/dg/migrating-version-60.html,
+  https://docs.aws.amazon.com/glue/latest/dg/migrating-version-61.html
+- Redshift Serverless 4-RPU minimum (Mumbai among the regions):
+  https://aws.amazon.com/about-aws/whats-new/2025/06/amazon-redshift-serverless-4-rpu-capacity-option
+- Usage limits: https://docs.aws.amazon.com/redshift/latest/mgmt/serverless-billing-on-demand.html
+- Pricing: https://aws.amazon.com/kms/pricing/, https://aws.amazon.com/cloudtrail/pricing/,
+  https://aws.amazon.com/aws-cost-management/aws-budgets/pricing
+- Billing console access for IAM: https://docs.aws.amazon.com/awsaccountbilling/latest/aboutv2/control-access-billing.html

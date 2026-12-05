@@ -1,6 +1,6 @@
 # ADR-003: Local runtime pinned for AWS Glue parity
 
-- Status: Accepted (2026-12-02); AWS target to be confirmed by the Glue 5.1 vs 6.0 ADR
+- Status: Accepted (2026-12-02); AWS target confirmed by ADR-008 AW-9 (2026-12-05): Glue 5.1
 - Deciders: project owner
 
 ## Context
@@ -39,9 +39,9 @@ Options considered: (1) slim project Docker image, (2) official AWS Glue 5.0 ima
   patch level already differs between the cloud test (17.0.13) and the local build (17.0.21.1).
   Pin both by digest before Week 3 ETL work so every build is reproducible.
 
-## Open item
+## Open item (closed 2026-12-05)
 
-Before AWS deployment, an ADR compares Glue 5.1 and Glue 6.0 (Python, Spark, PySpark, Java).
+ADR-008 AW-9 (2026-12-05) compared Glue 5.1 and Glue 6.0/6.1: Glue 5.1 is the AWS target (same versions as this image); Glue 6.x is a follow-up that needs a Spark 4.1 image and the golden tests.
 
 ## Update 2026-12-03: PostgreSQL JDBC driver and Spark-to-PostgreSQL access
 

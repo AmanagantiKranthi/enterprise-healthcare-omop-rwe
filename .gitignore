@@ -86,6 +86,8 @@ derby.log
 *.tfplan
 *.tfvars
 !*.tfvars.example
+*.tfbackend
+!*.tfbackend.example
 .terraform.lock.hcl.bak
 
 # Logs

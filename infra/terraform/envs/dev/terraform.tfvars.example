@@ -1,0 +1,4 @@
+# Copy to terraform.tfvars (git-ignored) and fill in. Do not commit terraform.tfvars.
+account_id          = "123456789012"
+budget_limit_usd    = 20
+budget_alert_emails = ["you@example.com"]
