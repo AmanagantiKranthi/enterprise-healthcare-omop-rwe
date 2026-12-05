@@ -30,3 +30,4 @@ Appended by `scripts/apply_cdm_ddl.py`. Times are UTC.
 | 2026-12-04T12:50:43+00:00 | indices | vocab | ran | 31 | 235.15 | 21/21 objects present |
 | 2026-12-04T12:51:58+00:00 | foreign_keys | vocab | ran | 22 | 74.64 | 22/22 objects present |
 | 2026-12-04T12:54:46+00:00 | foreign_keys | cdm_mimic | ran | 156 | 4.06 | 156/156 objects present |
+| 2026-12-05T04:05:03+00:00 | schemas | all | ran | 26 | 0.13 | 13 schemas present |
