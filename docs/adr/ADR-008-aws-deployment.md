@@ -27,7 +27,7 @@
 | AW-6 | Audit | One multi-region trail `omop-lakehouse-dev-trail`: management events (read and write) of every region, global service events, log file integrity validation, SSE-KMS with the audit key, logs kept 365 days. S3 data events are not recorded (see Consequences). The audit bucket does not deny non-KMS uploads: CloudTrail's documentation differs on whether digest files are written with SSE-S3 when the trail uses SSE-KMS, and such a deny would stop digest delivery (observed result recorded after the first digest file) | First trail in the account, so the first copy of management events is free; validation makes log tampering detectable |
 | AW-7 | Cost guardrails | Account-wide monthly cost budget `omop-lakehouse-dev-monthly-cost`, e-mail alerts at 50 %, 80 % and 100 % of actual cost and at 100 % of forecast (no budget actions). IAM access to the Billing console activated (root, 2026-12-05) so the deployer can read Budgets and Cost Explorer. Redshift: base and maximum capacity 4 RPU and a daily RPU-hour usage limit. Glue: smallest worker count, job timeouts, one concurrent run. Show the plan and a cost estimate before every apply; `terraform destroy` at the end of Week 7 | Budgets without actions are free; an account-wide budget also catches untagged or forgotten resources; Redshift and Glue are the only services here that can cost more than a few dollars |
 | AW-8 | Data in the cloud | Allowed: MIMIC-IV Demo raw files and its CDM; DE-SynPUF Sample 1 raw files and its CDM; the vocabulary tables of the Athena bundle, in the private `cdm` bucket only. Not allowed: full MIMIC-IV (no credentialed access, ADR-002), CPT-4 (no UMLS licence), any public bucket or share. Exported reports keep the small-cell suppression of ADR-006 | Open-access and synthetic data only; vocabulary content stays private to the account that downloaded it |
-| AW-9 | Glue version | AWS Glue 5.1 (Spark 3.5.6, Python 3.11, Scala 2.12, Java 17) | It is the runtime of the local Docker image (ADR-003), so the tested code is the deployed code. Glue 6.0 (Spark 4.1.1, Python 3.13, Scala 2.13) costs about 30 % less per DPU-hour and Glue 6.1 runs Spark 4.1.3 and Python 3.14, but Spark 4 changes behaviour; moving needs a Spark 4.1 local image and the golden and reconciliation tests first (follow-up) |
+| AW-9 | Glue version | AWS Glue 5.1 (Spark 3.5.6, Python 3.11, Scala 2.12, Java 17), Flex execution class for batch jobs | It is the runtime of the local Docker image (ADR-003), so the tested code is the deployed code. Glue 6.0 (Spark 4.1.1, Python 3.13, Scala 2.13) costs 30 % less per DPU-hour (Mumbai: 0.308 vs 0.44; Glue 5.x Flex: 0.29) and Glue 6.1 runs Spark 4.1.3 and Python 3.14, but Spark 4 changes behaviour; moving needs a Spark 4.1 local image and the golden and reconciliation tests first (follow-up) |
 | AW-10 | Gold warehouse (Proposed) | Amazon Redshift Serverless, base capacity 4 RPU, namespace encrypted with the data key, admin password managed by AWS Secrets Manager (no password in Terraform state), `COPY` from the `cdm` bucket's Parquet through a role under `/omop-lakehouse/`; network placement decided in Task 4 after inspecting the account's VPCs | Pay per second of query time; the 4-RPU minimum keeps a demo warehouse cheap |
 | AW-11 | Naming and tags | Prefix `omop-lakehouse-dev-`; tags `Project`, `Environment`, `ManagedBy`, `Repository` on everything, `Layer` and `DataClassification` on buckets. Resources without the prefix are never imported, changed or deleted | The account holds other work; the prefix and tags make ownership and cost attribution clear |
 
@@ -85,8 +85,39 @@ wildcard, and `PowerUserAccess` already grants the action, so it was removed.
 | Budget | Budgets without actions are free | USD 0 |
 | Total | | about USD 2–3 |
 
-Glue and Redshift estimates come with Tasks 3 and 4, from the AWS Price List API for `ap-south-1`. Public US East
-reference: Redshift Serverless USD 0.375 per RPU-hour, so USD 1.50 per hour of query time at 4 RPU.
+## Prices and estimate: Glue and Redshift (2026-12-05)
+
+`ap-south-1` on-demand prices from the AWS Price List API (`scripts/aws_price_list.py`,
+`docs/evidence/aws_prices_ap_south_1.md`):
+
+| Item | USD |
+| --- | ---: |
+| Glue ETL, Glue 5.x, standard | 0.44 per DPU-hour |
+| Glue ETL, Glue 5.x, Flex execution class | 0.29 per DPU-hour |
+| Glue ETL, Glue 6.0+, standard / Flex | 0.308 / 0.203 per DPU-hour |
+| Glue Data Catalog | 1 per 100,000 objects-month; 1 per million requests |
+| Redshift Serverless compute | 0.4275 per RPU-hour (4 RPU: 1.71 per hour of query time) |
+| Redshift managed storage | 0.0261 per GB-month |
+| S3 Standard storage; PUT/LIST; GET | 0.025 per GB-month; 0.005 per 1,000; 0.004 per 10,000 |
+| Secrets Manager | 0.40 per secret-month |
+| CloudWatch alarm; log ingestion | 0.10 per alarm-month; 0.67 per GB |
+
+Estimate for the rest of Week 7, from the local run times of 2026-12-04/05 (SynPUF Sample 1: Bronze 229 s, Silver
+621 s, OMOP 1,063 s; MIMIC demo: about 3 minutes in all) and the assumption that 4 G.1X workers (4 DPU) take about as
+long as the local container:
+
+| Item | Basis | USD |
+| --- | --- | ---: |
+| Glue, SynPUF Sample 1, one full run | 4 DPU × ~35 min ≈ 2.3 DPU-hours × 0.29 (Flex) | ~0.70 |
+| Glue, MIMIC demo, one full run | 3 jobs, 1-minute minimum each, 4 DPU | ~0.10 |
+| Glue, reruns while debugging | three times the two lines above | ~2.40 |
+| Redshift Serverless | ~2 hours of query time at 4 RPU (COPY, checks, marts) | ~3.40 |
+| S3 storage and requests | ~5 GB for the rest of the month; a few thousand PUTs | < 0.20 |
+| Secrets Manager, CloudWatch alarms | one secret, a few alarms, prorated | < 1.00 |
+| Total | in addition to the foundation (about USD 2–3 per month) | about 8 |
+
+The USD 20 budget alerts at USD 10, 16 and 20. Glue 5.1 with the Flex execution class costs less per DPU-hour than
+Glue 6.0 standard, so the price does not argue for an early Spark 4 migration (AW-9).
 
 ## Consequences
 

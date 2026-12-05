@@ -4,3 +4,5 @@
 PyYAML==6.0.2
 duckdb==1.1.3
 openpyxl==3.1.5
+# AWS SDK for the deployment scripts (Week 7: Price List API, uploads, job runs); Glue jobs use Glue's own copy.
+boto3==1.44.19
