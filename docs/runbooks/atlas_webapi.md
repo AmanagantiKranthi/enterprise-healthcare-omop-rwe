@@ -13,6 +13,8 @@ results must exist first (`docs/runbooks/pipeline_mimic_iv_demo.md`).
 | 6 | Verify | `.\.venv\Scripts\python.exe scripts\setup_webapi.py verify` | `docs/evidence/webapi_atlas.md` PASS |
 | 7 | Use | ATLAS at http://127.0.0.1:18081/atlas/ (WebAPI behind it: http://127.0.0.1:18081/WebAPI/info) | Data Sources shows `MIMIC-IV Clinical Database Demo 2.2 (cdm_mimic)` |
 | 8 | Cohorts | `.\.venv\Scripts\python.exe scripts\cohorts.py upsert generate check` | each cohort `PASS`; `docs/evidence/cohort_<key>.md` |
+| 9 | Second source: CMS DE-SynPUF (Week 6) | after Achilles on `cdm_synpuf` (`docs/runbooks/pipeline_cms_desynpuf.md`): `.\.venv\Scripts\python.exe scripts\setup_webapi.py --source SYNPUF roles results counts source verify` | `docs/evidence/webapi_atlas_synpuf.md` PASS; Data Sources shows `CMS DE-SynPUF Sample 1, synthetic (cdm_synpuf)` |
+| 10 | Cohorts on SYNPUF | `.\.venv\Scripts\python.exe scripts\cohorts.py --source SYNPUF generate check` | `docs/evidence/cohort_<key>_synpuf.md` PASS |
 
 Cohort definitions are kept in Git as `config/cohorts/<key>.json` (CIRCE expression). `upsert` creates or updates
 the WebAPI definition with the same name (unchanged files are not saved again; the WebAPI description ends with the
@@ -20,7 +22,12 @@ file's SHA-256) and writes the OHDSI SQL WebAPI generates to `sql/cohorts/<key>.
 `results.cohort` with a second implementation, `sql/cohorts/<key>_check.sql`, row by row. A definition changed in
 ATLAS is overwritten by the next `upsert`: change the JSON (ATLAS → Export → JSON) instead.
 
-After every Achilles run: `setup_webapi.py counts` (record counts in ATLAS come from Achilles).
+Each source has its own CDM and results schema (`setup_webapi.SOURCES`: MIMIC → `cdm_mimic`, `results`; SYNPUF →
+`cdm_synpuf`, `results_synpuf`) and shares `vocab` and `webapi_temp`; `--source` (default MIMIC) chooses it in
+`setup_webapi.py`, `cohorts.py` and `rwe_t2dm.py`. One cohort definition is generated on each source into that
+source's `cohort` table.
+
+After every Achilles run: `setup_webapi.py [--source KEY] counts` (record counts in ATLAS come from Achilles).
 
 Stop: `docker compose -f docker/compose.yaml --profile atlas stop ohdsi-atlas ohdsi-webapi` (the database keeps
 running). WebAPI's state (cohort definitions, generation results) is in schemas `webapi` and `results` of the

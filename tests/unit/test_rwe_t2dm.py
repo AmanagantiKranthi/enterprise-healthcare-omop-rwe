@@ -64,3 +64,15 @@ def test_every_medication_flag_is_reported(rwe):
     sql = (repo_root() / "sql" / "gold" / "rwe_t2dm.sql").read_text(encoding="utf-8")
     flags = set(re.findall(r"^\s+(rx_[a-z0-9_]+)\s+boolean", sql, flags=re.MULTILINE))
     assert flags == {column for column, _ in rwe.RX}
+
+
+def test_each_source_has_its_mart_report_text_and_no_fixed_schema(rwe):
+    assert set(rwe.TEXT) == set(rwe.SOURCES)
+    c = rwe.context("SYNPUF")
+    assert (c["cdm"], c["results"], c["mart"], c["evidence"]) == (
+        "cdm_synpuf", "results_synpuf", "gold.t2dm_patient_synpuf", "rwe_t2dm_synpuf.md")
+    assert rwe.context("MIMIC")["mart"] == "gold.t2dm_patient"          # the Week 5 mart keeps its name
+    sql = (repo_root() / "sql" / "gold" / "rwe_t2dm.sql").read_text(encoding="utf-8")
+    body = "\n".join(line for line in sql.splitlines() if not line.startswith("--"))
+    assert "cdm_mimic" not in body and "results.cohort" not in body and "gold.t2dm_patient" not in body
+    assert ':"cdm".condition_occurrence' in body and ':"results".cohort' in body and 'gold.:"mart"' in body

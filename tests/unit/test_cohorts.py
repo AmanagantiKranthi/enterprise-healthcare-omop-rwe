@@ -66,3 +66,20 @@ def test_t2dm_definition_shape():
     assert rule["Occurrence"] == {"Type": 0, "Count": 0, "IsDistinct": False}  # exactly 0 = none
     assert rule["StartWindow"]["End"] == {"Days": 0, "Coeff": 1}  # up to the index date
     assert "EndStrategy" not in expression  # exit = end of the observation period
+
+
+def test_check_sql_runs_on_each_source(cohorts):
+    mimic, synpuf = cohorts.check_sql("t2dm", "MIMIC"), cohorts.check_sql("t2dm", "SYNPUF")
+    assert "cdm_mimic.condition_occurrence" in mimic and "cdm_synpuf." not in mimic
+    assert "cdm_synpuf.observation_period" in synpuf and "cdm_mimic." not in synpuf
+    assert "@cdm" not in mimic + synpuf
+    assert set(cohorts.CAVEATS) == set(cohorts.SOURCES)
+
+
+def test_upsert_finds_a_definition_under_a_previous_name(cohorts, monkeypatch):
+    ids = {"T2DM (MIMIC-IV Demo)": 2}
+    monkeypatch.setattr(cohorts, "definition_id", ids.get)
+    assert cohorts.existing_id({"name": "T2DM", "previous_names": ["T2DM (MIMIC-IV Demo)"]}) == (2, True)
+    ids["T2DM"] = 2
+    assert cohorts.existing_id({"name": "T2DM", "previous_names": ["T2DM (MIMIC-IV Demo)"]}) == (2, False)
+    assert cohorts.existing_id({"name": "new"}) == (None, False)

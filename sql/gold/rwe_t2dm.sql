@@ -1,12 +1,17 @@
--- Gold mart gold.t2dm_patient: one row per person of one generation of the T2DM cohort (config/cohorts/t2dm.json,
--- results.cohort), with the follow-up, visit, HbA1c and antidiabetic-medication facts used by the descriptive RWE
--- report (scripts/rwe_t2dm.py, docs/analysis/rwe_t2dm.md).
+-- Gold mart gold.<mart>: one row per person of one generation of the T2DM cohort (config/cohorts/t2dm.json, the
+-- source's cohort table), with the follow-up, visit, HbA1c and antidiabetic-medication facts used by the descriptive
+-- RWE report (scripts/rwe_t2dm.py, docs/analysis/rwe_t2dm.md).
 --
--- Run by: scripts/rwe_t2dm.py build (sets the psql variable cohort_id to the WebAPI cohort definition id).
--- By hand: psql -v ON_ERROR_STOP=1 -v cohort_id=<id> -f sql/gold/rwe_t2dm.sql
+-- psql variables, set by scripts/rwe_t2dm.py build:
+--   cohort_id  the WebAPI cohort definition id
+--   cdm        the source's CDM schema (cdm_mimic, cdm_synpuf)
+--   results    the source's results schema with the cohort table (results, results_synpuf)
+--   mart       the mart table in schema gold (t2dm_patient for MIMIC, t2dm_patient_synpuf for SYNPUF)
+-- By hand: psql -v ON_ERROR_STOP=1 -v cohort_id=<id> -v cdm=cdm_mimic -v results=results -v mart=t2dm_patient
+--          -f sql/gold/rwe_t2dm.sql
 -- Idempotent: the rows of this cohort definition are replaced in one transaction.
 --
--- Windows (all dates; MIMIC-IV dates are shifted per patient, only intervals are meaningful):
+-- Windows (all dates; MIMIC-IV dates are shifted per patient, only intervals are meaningful there):
 --   follow-up   index_date .. cohort_end_date (end of the observation period, the cohort's exit)
 --   index ±90   index_date - 90 .. index_date + 90 (HbA1c around the index date)
 -- Descriptive only: no comparison group, no adjustment, no causal interpretation.
@@ -15,7 +20,7 @@ BEGIN;
 
 CREATE SCHEMA IF NOT EXISTS gold;
 
-CREATE TABLE IF NOT EXISTS gold.t2dm_patient (
+CREATE TABLE IF NOT EXISTS gold.:"mart" (
     cohort_definition_id      integer     NOT NULL,
     person_id                 bigint      NOT NULL,
     index_date                date        NOT NULL,
@@ -48,22 +53,22 @@ CREATE TABLE IF NOT EXISTS gold.t2dm_patient (
     PRIMARY KEY (cohort_definition_id, person_id)
 );
 
-COMMENT ON TABLE gold.t2dm_patient IS
-    'One row per person of a T2DM cohort generation (results.cohort); built by scripts/rwe_t2dm.py from sql/gold/rwe_t2dm.sql. Descriptive analytics only.';
-COMMENT ON COLUMN gold.t2dm_patient.followup_days IS 'cohort_end_date - index_date (days)';
-COMMENT ON COLUMN gold.t2dm_patient.index_visit_occurrence_id IS 'Visit of the first T2DM condition record on the index date';
-COMMENT ON COLUMN gold.t2dm_patient.admissions_after_index IS 'Visits other than the index visit starting from index_date to cohort_end_date';
-COMMENT ON COLUMN gold.t2dm_patient.days_to_next_admission IS 'First later visit start - index visit end (days); NULL if none in follow-up';
-COMMENT ON COLUMN gold.t2dm_patient.hba1c_tests_total IS 'HbA1c measurements (7 LOINC concepts, any unit) in the observation period';
-COMMENT ON COLUMN gold.t2dm_patient.hba1c_index_pct IS 'HbA1c value in % (unit 8554) closest to index_date within ±90 days';
-COMMENT ON COLUMN gold.t2dm_patient.hba1c_last_pct IS 'Last HbA1c value in % (unit 8554) in follow-up';
-COMMENT ON COLUMN gold.t2dm_patient.hba1c_any_ge_7_pct IS 'Any HbA1c value in % >= 7.0 from index_date - 90 to cohort_end_date';
-COMMENT ON COLUMN gold.t2dm_patient.rx_a10_any IS 'Any drug_exposure in follow-up under ATC A10 (drugs used in diabetes)';
-COMMENT ON COLUMN gold.t2dm_patient.rx_a10_other IS 'A10 drug not under A10A, A10BA, A10BB, A10BH, A10BJ or A10BK';
+COMMENT ON TABLE gold.:"mart" IS
+    'One row per person of a T2DM cohort generation (the source''s cohort table); built by scripts/rwe_t2dm.py from sql/gold/rwe_t2dm.sql. Descriptive analytics only.';
+COMMENT ON COLUMN gold.:"mart".followup_days IS 'cohort_end_date - index_date (days)';
+COMMENT ON COLUMN gold.:"mart".index_visit_occurrence_id IS 'Visit of the first T2DM condition record on the index date';
+COMMENT ON COLUMN gold.:"mart".admissions_after_index IS 'Visits other than the index visit starting from index_date to cohort_end_date';
+COMMENT ON COLUMN gold.:"mart".days_to_next_admission IS 'First later visit start - index visit end (days); NULL if none in follow-up';
+COMMENT ON COLUMN gold.:"mart".hba1c_tests_total IS 'HbA1c measurements (7 LOINC concepts, any unit) in the observation period';
+COMMENT ON COLUMN gold.:"mart".hba1c_index_pct IS 'HbA1c value in % (unit 8554) closest to index_date within ±90 days';
+COMMENT ON COLUMN gold.:"mart".hba1c_last_pct IS 'Last HbA1c value in % (unit 8554) in follow-up';
+COMMENT ON COLUMN gold.:"mart".hba1c_any_ge_7_pct IS 'Any HbA1c value in % >= 7.0 from index_date - 90 to cohort_end_date';
+COMMENT ON COLUMN gold.:"mart".rx_a10_any IS 'Any drug_exposure in follow-up under ATC A10 (drugs used in diabetes)';
+COMMENT ON COLUMN gold.:"mart".rx_a10_other IS 'A10 drug not under A10A, A10BA, A10BB, A10BH, A10BJ or A10BK';
 
-DELETE FROM gold.t2dm_patient WHERE cohort_definition_id = :cohort_id;
+DELETE FROM gold.:"mart" WHERE cohort_definition_id = :cohort_id;
 
-INSERT INTO gold.t2dm_patient (
+INSERT INTO gold.:"mart" (
     cohort_definition_id, person_id, index_date, cohort_end_date, followup_days, gender_concept_id, age_at_index,
     index_visit_occurrence_id, index_visit_concept_id, index_visit_days, admissions_after_index,
     days_to_next_admission, died_in_followup, hba1c_tests_total, hba1c_tests_followup, hba1c_tested_index_90d,
@@ -71,7 +76,7 @@ INSERT INTO gold.t2dm_patient (
     rx_sulfonylurea, rx_dpp4, rx_glp1, rx_sglt2, rx_a10_other)
 WITH cohort AS (
     SELECT subject_id AS person_id, cohort_start_date AS index_date, cohort_end_date
-    FROM results.cohort
+    FROM :"results".cohort
     WHERE cohort_definition_id = :cohort_id
 ), t2dm_codes AS (
     -- the cohort's entry concept set (201826 Type 2 diabetes mellitus with valid descendants)
@@ -86,7 +91,7 @@ WITH cohort AS (
     FROM (
         SELECT co.person_id, co.visit_occurrence_id,
                ROW_NUMBER() OVER (PARTITION BY co.person_id ORDER BY co.condition_occurrence_id) AS rn
-        FROM cdm_mimic.condition_occurrence co
+        FROM :"cdm".condition_occurrence co
         JOIN t2dm_codes t ON t.concept_id = co.condition_concept_id
         JOIN cohort k ON k.person_id = co.person_id AND co.condition_start_date = k.index_date
     ) x
@@ -95,11 +100,11 @@ WITH cohort AS (
     SELECT k.person_id, v.visit_occurrence_id, v.visit_concept_id, v.visit_start_date, v.visit_end_date
     FROM cohort k
     JOIN index_event e ON e.person_id = k.person_id
-    JOIN cdm_mimic.visit_occurrence v ON v.visit_occurrence_id = e.visit_occurrence_id
+    JOIN :"cdm".visit_occurrence v ON v.visit_occurrence_id = e.visit_occurrence_id
 ), later_visits AS (
     SELECT k.person_id, count(*) AS n, min(v.visit_start_date) AS first_start
     FROM cohort k
-    JOIN cdm_mimic.visit_occurrence v
+    JOIN :"cdm".visit_occurrence v
       ON v.person_id = k.person_id AND v.visit_start_date BETWEEN k.index_date AND k.cohort_end_date
     LEFT JOIN index_event e ON e.visit_occurrence_id = v.visit_occurrence_id
     WHERE e.visit_occurrence_id IS NULL
@@ -107,14 +112,14 @@ WITH cohort AS (
 ), deaths AS (
     SELECT DISTINCT k.person_id
     FROM cohort k
-    JOIN cdm_mimic.death d ON d.person_id = k.person_id AND d.death_date BETWEEN k.index_date AND k.cohort_end_date
+    JOIN :"cdm".death d ON d.person_id = k.person_id AND d.death_date BETWEEN k.index_date AND k.cohort_end_date
 ), hba1c AS (
     -- Hemoglobin A1c/Hemoglobin.total in Blood: LOINC 4548-4, 4549-2, 17855-8, 17856-6, 59261-8, 62388-4, 71875-9
     SELECT k.person_id, k.index_date, k.cohort_end_date, m.measurement_id, m.measurement_date,
            CASE WHEN m.unit_concept_id = 8554 THEN m.value_as_number END AS pct
     FROM cohort k
-    JOIN cdm_mimic.measurement m ON m.person_id = k.person_id
-    JOIN cdm_mimic.observation_period op
+    JOIN :"cdm".measurement m ON m.person_id = k.person_id
+    JOIN :"cdm".observation_period op
       ON op.person_id = k.person_id
      AND k.index_date BETWEEN op.observation_period_start_date AND op.observation_period_end_date
      AND m.measurement_date BETWEEN op.observation_period_start_date AND op.observation_period_end_date
@@ -154,7 +159,7 @@ WITH cohort AS (
     SELECT k.person_id, de.drug_exposure_id, a.class,
            (de.visit_occurrence_id = iv.visit_occurrence_id) AS on_index_visit
     FROM cohort k
-    JOIN cdm_mimic.drug_exposure de
+    JOIN :"cdm".drug_exposure de
       ON de.person_id = k.person_id AND de.drug_exposure_start_date BETWEEN k.index_date AND k.cohort_end_date
     JOIN vocab.concept_ancestor ca ON ca.descendant_concept_id = de.drug_concept_id
     JOIN atc a ON a.concept_id = ca.ancestor_concept_id
@@ -205,7 +210,7 @@ SELECT :cohort_id,
        coalesce(r.sglt2, false),
        coalesce(r.other, false)
 FROM cohort k
-JOIN cdm_mimic.person p ON p.person_id = k.person_id
+JOIN :"cdm".person p ON p.person_id = k.person_id
 LEFT JOIN index_visit iv ON iv.person_id = k.person_id
 LEFT JOIN later_visits lv ON lv.person_id = k.person_id
 LEFT JOIN deaths d ON d.person_id = k.person_id

@@ -72,3 +72,23 @@ def test_init_env_renders_login_without_superuser(tmp_path, monkeypatch):
     created = (tmp_path / ".env.webapi").read_text(encoding="utf-8")
     assert "jdbc:postgresql://omop-postgres:5432/lake" in created
     assert init.main() == 0 and (tmp_path / ".env.webapi").read_text(encoding="utf-8") == created  # never overwritten
+
+
+def test_synpuf_source_has_its_own_cdm_and_results(setup):
+    roles = setup.roles_sql(GOOD, "omop", "omop_admin", "SYNPUF")
+    assert "GRANT SELECT ON ALL TABLES IN SCHEMA cdm_synpuf, vocab TO ohdsi_webapi" in roles
+    assert "GRANT USAGE, CREATE ON SCHEMA results_synpuf TO ohdsi_webapi" in roles
+    assert "cdm_mimic" not in roles and "SCHEMA results TO" not in roles
+    sql = setup.source_sql("omop", GOOD, "SYNPUF")
+    for daimon_type, schema in [(0, "cdm_synpuf"), (1, "vocab"), (2, "results_synpuf"), (5, "webapi_temp")]:
+        assert f"source_id, {daimon_type}, '{schema}'" in sql
+    assert "source_key = 'SYNPUF'" in sql and "source_key = 'MIMIC'" not in sql   # leaves MIMIC alone
+
+
+def test_source_argument(setup):
+    assert setup.source_arg(["verify"]) == ("MIMIC", ["verify"])
+    assert setup.source_arg(["--source", "SYNPUF", "source", "verify"]) == ("SYNPUF", ["source", "verify"])
+    with pytest.raises(SystemExit):
+        setup.source_arg(["--source", "NOPE", "verify"])
+    with pytest.raises(SystemExit):
+        setup.schemas("NOPE")

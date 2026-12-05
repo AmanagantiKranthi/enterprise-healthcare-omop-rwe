@@ -39,6 +39,9 @@ Synthetic data (CMS public use file), not real patients. Nothing under `data/` i
 | 11 | Results schema | `.\.venv\Scripts\python.exe scripts\apply_cdm_ddl.py --step schemas` | `cdm_ddl_execution_log.md` | `results_synpuf` and `cdm_synpuf_load` present |
 | 12 | Achilles | `docker compose -f docker/compose.yaml --profile hades run --rm hades Rscript ohdsi/achilles/run_achilles.R --cdm cdm_synpuf --results results_synpuf --vocab vocab` | `data/quality/cdm_synpuf/achilles/summary.json` | PASS line; no result row below the small-cell count 5 |
 | 13 | DataQualityDashboard | `... Rscript ohdsi/dqd/run_dqd.R --cdm cdm_synpuf --results results_synpuf --vocab vocab`, then `spark python3.11 -m omop_lakehouse.quality.dqd_report --cdm cdm_synpuf` | `dqd_cdm_synpuf.md` | no check ends with an error; every failed check explained in `docs/quality/dqd_cdm_synpuf_review.md` |
+| 14 | WebAPI source | `.\.venv\Scripts\python.exe scripts\setup_webapi.py --source SYNPUF roles results counts source verify` (WebAPI running, `docs/runbooks/atlas_webapi.md`) | `webapi_atlas_synpuf.md` | PASS: source `SYNPUF`, Achilles dashboard persons = SQL, record count = SQL, least privilege |
+| 15 | T2DM cohort | `.\.venv\Scripts\python.exe scripts\cohorts.py --source SYNPUF generate check` | `cohort_t2dm_synpuf.md` | WebAPI's cohort = the SQL second implementation, 0 rows differ |
+| 16 | RWE mart and report | `.\.venv\Scripts\python.exe scripts\rwe_t2dm.py --source SYNPUF build report` | `rwe_t2dm_synpuf.md` | every consistency check PASS; descriptive only, synthetic data; HbA1c not measurable (no CPT-4) |
 
 Steps 9 to 13 read PostgreSQL heavily (63 million CDM rows): WebAPI and ATLAS stopped, nothing else running. The
 reconciliation keeps its work tables (`src_cms.rc_*`, several GB) only while it runs. Once the constraints of step 10

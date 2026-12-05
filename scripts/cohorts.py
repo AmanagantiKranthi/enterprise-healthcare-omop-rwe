@@ -2,17 +2,21 @@
 
 Steps; each can be run again:
   upsert    For every config/cohorts/<key>.json: create the WebAPI cohort definition, or replace the expression of
-            the one with the same name. WebAPI's own diagnostics (POST /cohortdefinition/check) must report no error.
+            the one with the same name (or with a name in "previous_names": it is renamed and keeps its id).
+            WebAPI's own diagnostics (POST /cohortdefinition/check) must report no error.
             The OHDSI SQL WebAPI generates for the expression is saved as sql/cohorts/<key>.sql (template SQL,
             no data) so the definition can be reviewed in Git.
-  generate  Generates each definition on source MIMIC and waits for COMPLETE (cohort rows in results.cohort).
+  generate  Generates each definition on the source (--source, default MIMIC; setup_webapi.SOURCES) and waits for
+            COMPLETE (cohort rows in the source's results schema, table cohort).
   check     A second implementation in SQL (sql/cohorts/<key>_check.sql, written for this project from the
-            definition's text) is compared row by row with results.cohort (person, start, end; EXCEPT ALL both ways),
-            and the inclusion-rule report is read from WebAPI. Writes docs/evidence/cohort_<key>.md; counts from 1 to
-            4 are shown as <5. Exit 1 if a check fails.
+            definition's text; `@cdm` stands for the source's CDM schema) is compared row by row with the cohort
+            table (person, start, end; EXCEPT ALL both ways), and the inclusion-rule report is read from WebAPI.
+            Writes docs/evidence/cohort_<key>.md (MIMIC) or cohort_<key>_<source>.md; counts from 1 to 4 are shown
+            as <5. Exit 1 if a check fails.
 
 Usage (repository root; WebAPI running, docs/runbooks/atlas_webapi.md):
     .\\.venv\\Scripts\\python.exe scripts\\cohorts.py upsert generate check
+    .\\.venv\\Scripts\\python.exe scripts\\cohorts.py --source SYNPUF generate check
 """
 
 from __future__ import annotations
@@ -27,7 +31,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import _pg  # noqa: E402
-from setup_webapi import SOURCE_KEY, WEBAPI, http  # noqa: E402
+from setup_webapi import SOURCES, WEBAPI, http, schemas, source_arg  # noqa: E402
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 COHORTS = REPO_ROOT / "config" / "cohorts"
@@ -35,6 +39,11 @@ SQL_DIR = REPO_ROOT / "sql" / "cohorts"
 EVIDENCE_DIR = REPO_ROOT / "docs" / "evidence"
 KEY = re.compile(r"^[a-z][a-z0-9_]*$")
 SMALL = 5
+CAVEATS = {
+    "MIMIC": "See the definition's description for the MIMIC-IV coding caveats.",
+    "SYNPUF": "CMS DE-SynPUF is synthetic: the counts have no clinical meaning. Its ICD-9-CM codes reach the concept "
+              "set through the vocabulary's Maps to (ADR-007).",
+}
 
 
 def masked(n: int | None) -> str:
@@ -77,6 +86,18 @@ def definition_id(name: str) -> int | None:
     return None
 
 
+def existing_id(d: dict) -> tuple[int | None, bool]:
+    """(WebAPI id, renamed): the definition with the file's name, else one with a name listed in previous_names."""
+    found = definition_id(d["name"])
+    if found is not None:
+        return found, False
+    for old in d.get("previous_names", []):
+        found = definition_id(old)
+        if found is not None:
+            return found, True
+    return None, False
+
+
 def required_id(key: str, name: str) -> int:
     cohort_id = definition_id(name)
     if cohort_id is None:
@@ -89,14 +110,22 @@ def webapi_description(key: str, d: dict) -> str:
     return f"{d['description']}\n\nSource: config/cohorts/{key}.json (sha256 {d['source_digest'][:16]})."
 
 
-def source_id() -> int:
+def source_id(key: str) -> int:
     for item in webapi_json("/source/sources") or []:
-        if item.get("sourceKey") == SOURCE_KEY:
+        if item.get("sourceKey") == key:
             return int(item["sourceId"])
-    raise SystemExit(f"WebAPI has no source {SOURCE_KEY} (run setup_webapi.py source)")
+    raise SystemExit(f"WebAPI has no source {key} (run setup_webapi.py --source {key} source)")
 
 
-def step_upsert() -> None:
+def check_sql(key: str, source_key: str) -> str:
+    """sql/cohorts/<key>_check.sql with @cdm replaced by the source's CDM schema."""
+    text = (SQL_DIR / f"{key}_check.sql").read_text(encoding="utf-8")
+    if "cdm_mimic." in text:
+        raise SystemExit(f"sql/cohorts/{key}_check.sql names cdm_mimic; write @cdm")
+    return text.replace("@cdm.", f"{schemas(source_key)['cdm']}.")
+
+
+def step_upsert(source_key: str) -> None:
     SQL_DIR.mkdir(parents=True, exist_ok=True)
     for key, d in definitions().items():
         diagnostics = webapi_json("/cohortdefinition/check", body=d["expression"])
@@ -106,15 +135,16 @@ def step_upsert() -> None:
             raise SystemExit(f"{key}: WebAPI diagnostics report critical problems: {errors}")
         body = {"name": d["name"], "description": webapi_description(key, d), "expressionType": d["expressionType"],
                 "expression": d["expression"]}
-        existing = definition_id(d["name"])
+        existing, renamed = existing_id(d)
         if existing is None:
             created = webapi_json("/cohortdefinition/", body=body)
             existing, action = int(created["id"]), "created"
-        elif (webapi_json(f"/cohortdefinition/{existing}") or {}).get("description") == body["description"]:
+        elif not renamed and (webapi_json(f"/cohortdefinition/{existing}") or {}).get("description") == \
+                body["description"]:
             action = "unchanged"  # same config file digest; a PUT would only add a WebAPI version
         else:
             put_json(f"/cohortdefinition/{existing}", dict(body, id=existing))
-            action = "updated"
+            action = "renamed and updated" if renamed else "updated"
         sql = webapi_json("/cohortdefinition/sql", body={"expression": d["expression"],
                                                           "options": {"generateStats": True}})["templateSql"]
         sql = sql.replace("\r\n", "\n").strip()  # WebAPI returns CRLF line ends; the repository keeps LF
@@ -133,12 +163,12 @@ def generation_status(cohort_id: int, source: int) -> dict:
     return {}
 
 
-def step_generate(minutes: int = 15) -> None:
-    source = source_id()
+def step_generate(source_key: str, minutes: int = 15) -> None:
+    source = source_id(source_key)
     for key, d in definitions().items():
         cohort_id = required_id(key, d["name"])
         before = generation_status(cohort_id, source).get("startTime")
-        webapi_json(f"/cohortdefinition/{cohort_id}/generate/{SOURCE_KEY}")
+        webapi_json(f"/cohortdefinition/{cohort_id}/generate/{source_key}")
         deadline = time.time() + minutes * 60
         while time.time() < deadline:
             time.sleep(5)
@@ -146,7 +176,7 @@ def step_generate(minutes: int = 15) -> None:
             if info.get("status") == "COMPLETE" and info.get("startTime") != before:  # this run, not the last one
                 if not info.get("isValid", False) or info.get("isCanceled"):
                     raise SystemExit(f"{key}: generation failed: {info.get('failMessage')}")
-                print(f"OK  {key}: definition {cohort_id} generated on {SOURCE_KEY} in "
+                print(f"OK  {key}: definition {cohort_id} generated on {source_key} in "
                       f"{info.get('executionDuration')} ms: {masked(info.get('personCount'))} persons")
                 break
         else:
@@ -166,22 +196,22 @@ def percent(count: int | None, text: str | None) -> str:
     return "suppressed" if 0 < count < SMALL else text
 
 
-def step_check() -> int:
+def step_check(source_key: str) -> int:
     failures = 0
-    source = source_id()
+    source = source_id(source_key)
+    res = schemas(source_key)["results"]
     for key, d in definitions().items():
         cohort_id = required_id(key, d["name"])
-        check_sql = (SQL_DIR / f"{key}_check.sql").read_text(encoding="utf-8")
         rows_sql = f"""
-WITH expected AS ({check_sql.strip().rstrip(';')}),
+WITH expected AS ({check_sql(key, source_key).strip().rstrip(';')}),
 actual AS (SELECT subject_id AS person_id, cohort_start_date, cohort_end_date
-           FROM results.cohort WHERE cohort_definition_id = {int(cohort_id)})
+           FROM {res}.cohort WHERE cohort_definition_id = {int(cohort_id)})
 SELECT (SELECT count(*) FROM expected), (SELECT count(*) FROM actual),
        (SELECT count(*) FROM (SELECT * FROM expected EXCEPT ALL SELECT * FROM actual) a),
        (SELECT count(*) FROM (SELECT * FROM actual EXCEPT ALL SELECT * FROM expected) b),
        (SELECT count(DISTINCT person_id) FROM actual)"""
         expected, actual, only_sql, only_webapi, persons = (int(x) for x in _pg.query_script(rows_sql)[0])
-        report = webapi_json(f"/cohortdefinition/{cohort_id}/report/{SOURCE_KEY}?mode=0") or {}
+        report = webapi_json(f"/cohortdefinition/{cohort_id}/report/{source_key}?mode=0") or {}
         summary = report.get("summary", {})
         rules = report.get("inclusionRuleStats", [])
         base = summary.get("baseCount")
@@ -205,8 +235,9 @@ SELECT (SELECT count(*) FROM expected), (SELECT count(*) FROM actual),
             f"| Status | **{'PASS' if ok else 'FAIL'}** |",
             f"| Definition | `config/cohorts/{key}.json` = WebAPI cohort definition {cohort_id}; OHDSI SQL "
             f"`sql/cohorts/{key}.sql` |",
-            f"| Generation on `{SOURCE_KEY}` | {info.get('status')}, {info.get('executionDuration')} ms |",
-            f"| Persons in the cohort (`results.cohort`) | {masked(persons)} |",
+            f"| Generation on `{source_key}` (CDM `{schemas(source_key)['cdm']}`) | {info.get('status')}, "
+            f"{info.get('executionDuration')} ms |",
+            f"| Persons in the cohort (`{res}.cohort`) | {masked(persons)} |",
             f"| Second implementation | `sql/cohorts/{key}_check.sql`: {masked(expected)} rows; rows only in SQL "
             f"{only_sql}, only in WebAPI {only_webapi} |",
             "",
@@ -222,11 +253,10 @@ SELECT (SELECT count(*) FROM expected), (SELECT count(*) FROM actual),
             "",
             *([f"`hidden` and `-`: a rule removes 1-{SMALL - 1} events, which the qualifying count and the "
                "percentages would give away.", ""] if hide else []),
-            "Descriptive cohort for analytics; not a validated phenotype (no chart review). See the definition's "
-            "description for the MIMIC-IV coding caveats.",
+            f"Descriptive cohort for analytics; not a validated phenotype (no chart review). {CAVEATS[source_key]}",
             "",
         ]
-        evidence = EVIDENCE_DIR / f"cohort_{key}.md"
+        evidence = EVIDENCE_DIR / f"cohort_{key}{SOURCES[source_key]['suffix']}.md"
         evidence.write_text("\n".join(md), encoding="utf-8", newline="\n")
         print(f"{'PASS' if ok else 'FAIL'}  {key}: WebAPI {masked(actual)} rows, SQL {masked(expected)} rows, "
               f"differences {only_sql}/{only_webapi} -> {evidence.relative_to(REPO_ROOT).as_posix()}")
@@ -237,11 +267,12 @@ STEPS = {"upsert": step_upsert, "generate": step_generate, "check": step_check}
 
 
 def main(argv: list[str]) -> int:
-    if not argv or any(a not in STEPS for a in argv):
+    source_key, steps = source_arg(argv)
+    if not steps or any(a not in STEPS for a in steps):
         print(__doc__)
         return 2
-    for name in argv:
-        code = STEPS[name]()
+    for name in steps:
+        code = STEPS[name](source_key)
         if code:
             return code
     return 0

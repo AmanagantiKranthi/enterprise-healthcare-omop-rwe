@@ -1,6 +1,7 @@
 {
-  "name": "T2DM: first type 2 diabetes diagnosis, no prior type 1 diabetes (MIMIC-IV Demo)",
-  "description": "Entry: the first CONDITION_OCCURRENCE of Type 2 diabetes mellitus (SNOMED 44054006, concept 201826, with descendants). Inclusion: no Type 1 diabetes mellitus (SNOMED 46635009, concept 201254, with descendants) on or before the index date. Exit: end of the observation period. Built for descriptive analyses only; MIMIC-IV records diagnoses at hospital discharge (billing codes), so the index date is the first admission with the diagnosis, not the onset. Project file config/cohorts/t2dm.json (Phase B, Week 5).",
+  "name": "T2DM: first type 2 diabetes diagnosis, no prior type 1 diabetes",
+  "previous_names": ["T2DM: first type 2 diabetes diagnosis, no prior type 1 diabetes (MIMIC-IV Demo)"],
+  "description": "Entry: the first CONDITION_OCCURRENCE of Type 2 diabetes mellitus (SNOMED 44054006, concept 201826, with descendants). Inclusion: no Type 1 diabetes mellitus (SNOMED 46635009, concept 201254, with descendants) on or before the index date. Exit: end of the observation period. Built for descriptive analyses only; the index date is the first recorded diagnosis, not the onset. MIMIC-IV records diagnoses at hospital discharge (billing codes), so there it is the first admission with the diagnosis; in the CMS DE-SynPUF claims (synthetic data) it is the first claim with the diagnosis. Generated on the sources MIMIC (cdm_mimic) and SYNPUF (cdm_synpuf). Project file config/cohorts/t2dm.json (Phase B, Week 5; source-neutral name since Week 6).",
   "expressionType": "SIMPLE_EXPRESSION",
   "expression": {
     "ConceptSets": [
