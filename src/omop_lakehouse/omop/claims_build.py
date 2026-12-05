@@ -25,9 +25,8 @@ from typing import Any
 from pyspark.sql import DataFrame, SparkSession
 from pyspark.sql import functions as F
 
-from omop_lakehouse.common import keymap
-from omop_lakehouse.common.paths import layer_path, repo_root
-from omop_lakehouse.common.publish import drop_staging, publish, staging_dir
+from omop_lakehouse.common import keymap, lake
+from omop_lakehouse.common.paths import repo_root
 from omop_lakehouse.common.runlog import RunContext, utc_now
 from omop_lakehouse.common.spark import get_spark
 from omop_lakehouse.common.specs import load_spec
@@ -93,23 +92,26 @@ def read_inputs(spark: SparkSession, source: str) -> tuple[dict[str, DataFrame],
     frames: dict[str, DataFrame] = {}
     lineage: dict[str, Any] = {"silver": {}}
     for table in SILVER_TABLES:
-        path = layer_path("silver", source, table)
-        if not (path / "_lineage.json").exists():
+        path = lake.published("silver", source, table)
+        if path is None or not lake.exists(lake.join(path, "_lineage.json")):
             raise BuildError(f"Silver table {table!r} of {source} not found (run omop_lakehouse.silver.build)")
-        info = json.loads((path / "_lineage.json").read_text(encoding="utf-8"))
+        info = json.loads(lake.read_text(lake.join(path, "_lineage.json")))
         lineage["silver"][table] = {k: info[k] for k in ("silver_run_id", "silver_rows", "fingerprint")}
-        frames[table] = spark.read.parquet(str(path))
-    vocab = layer_path("silver", "vocab")
-    if not (vocab / "_snapshot.json").exists():
+        frames[table] = spark.read.parquet(path)
+    snapshot_file = lake.join(lake.root("silver", "vocab"), "_snapshot.json")
+    if not lake.exists(snapshot_file):
         raise BuildError("vocabulary snapshot not found (run omop_lakehouse.silver.vocab_snapshot first)")
-    snapshot = json.loads((vocab / "_snapshot.json").read_text(encoding="utf-8"))
+    snapshot = json.loads(lake.read_text(snapshot_file))
     lineage["vocabulary"] = {"release": snapshot["versions"]["None"], "snapshot_run_id": snapshot["run_id"]}
     for table in VOCAB_TABLES:
-        frames[table] = spark.read.parquet(str(vocab / table))
+        path = lake.published("silver", "vocab", table)
+        if path is None:
+            raise BuildError(f"vocabulary snapshot has no {table!r} (rerun omop_lakehouse.silver.vocab_snapshot)")
+        frames[table] = spark.read.parquet(path)
     return frames, lineage
 
 
-def materialize(spark: SparkSession, df: DataFrame, path: Path) -> DataFrame:
+def materialize(spark: SparkSession, df: DataFrame, path: str) -> DataFrame:
     """Write an intermediate result as Parquet and read it back: cuts the query plan (the claim plans are large;
     caching them made Spark render plan strings of hundreds of MB) and lets large steps spill to disk."""
     df.write.mode("overwrite").parquet(str(path))
@@ -117,14 +119,14 @@ def materialize(spark: SparkSession, df: DataFrame, path: Path) -> DataFrame:
 
 
 def build_tables(spark: SparkSession, schema: str, ddl_schema: str, inputs: dict[str, DataFrame],
-                 lineage: dict[str, Any], run: RunContext, work: Path
+                 lineage: dict[str, Any], run: RunContext, work: str
                  ) -> tuple[dict[str, DataFrame], dict[str, DataFrame], dict[str, DataFrame]]:
     """Lazy CDM tables, the extended key maps, and the intermediates the metrics read (all materialized in `work`)."""
     specs = {t: load_spec(SPEC_SOURCE, t) for t in TABLES}
     silver = {t: inputs[t] for t in SILVER_TABLES}
 
     def mat(df: DataFrame, name: str) -> DataFrame:
-        return materialize(spark, df, work / name)
+        return materialize(spark, df, lake.join(work, name))
 
     bene = mat(claims.beneficiaries(silver), "beneficiaries")
     latest = claims.latest_year(bene)
@@ -290,7 +292,7 @@ def gates(tables: dict[str, DataFrame], metrics: dict[str, Any], ddl_schema: str
 
 
 def stage(spark: SparkSession, schema: str, tables: dict[str, DataFrame], maps: dict[str, DataFrame],
-          lineage: dict[str, Any], specs: dict[str, Any], run: RunContext, staged: Path
+          lineage: dict[str, Any], specs: dict[str, Any], run: RunContext
           ) -> tuple[dict[str, DataFrame], dict[str, dict[str, Any]]]:
     """Every table and key map written to the staging folder and read back; the gates run on what will be
     published."""
@@ -298,27 +300,27 @@ def stage(spark: SparkSession, schema: str, tables: dict[str, DataFrame], maps: 
     written: dict[str, dict[str, Any]] = {}
     for name, df in tables.items():
         files = max(1, min(16, df.rdd.getNumPartitions()))
-        df.coalesce(files).write.mode("errorifexists").parquet(str(staged / name))
-        back[name] = spark.read.parquet(str(staged / name))
+        target = lake.staged("omop", schema, name, run.run_id)
+        df.coalesce(files).write.mode("errorifexists").parquet(target)
+        back[name] = spark.read.parquet(target)
         written[name] = {"rows": back[name].count(), "fingerprint": fingerprint(back[name])}
         spec = specs[name]
         info = {"schema": schema, "table": name, "run_id": run.run_id, **written[name], "inputs": lineage,
                 "spec": f"{spec['version']} ({spec['status']})", "code_sha256": run.code_sha256,
                 "git_commit": run.git_commit, "built_at": utc_now()}
-        (staged / name / "_lineage.json").write_text(json.dumps(info, indent=2) + "\n", encoding="utf-8")
+        lake.write_text(lake.join(target, "_lineage.json"), json.dumps(info, indent=2) + "\n")
     for name, df in maps.items():
-        df.coalesce(1).write.mode("errorifexists").parquet(str(staged / "_keymaps" / name))
+        df.coalesce(1).write.mode("errorifexists").parquet(lake.staged("omop", schema, keymap.table(name),
+                                                                       run.run_id))
     return back, written
 
 
-def publish_all(schema: str, tables: dict[str, Any], maps: dict[str, Any], staged: Path) -> None:
-    """Swap the staged tables and key maps in (together, after the gates passed)."""
+def publish_all(schema: str, tables: dict[str, Any], maps: dict[str, Any], run_id: str) -> None:
+    """Publish the staged tables and key maps (together, after the gates passed)."""
     for name in tables:
-        publish(staged / name, layer_path("omop", schema, name))
+        lake.publish("omop", schema, name, run_id)
     for name in maps:
-        target = keymap.map_path(schema, name)
-        target.parent.mkdir(parents=True, exist_ok=True)
-        publish(staged / "_keymaps" / name, target)
+        lake.publish("omop", schema, keymap.table(name), run_id)
 
 
 def run_build(spark: SparkSession, source: str, schema: str | None = None, *, skip_database: bool = False,
@@ -327,8 +329,7 @@ def run_build(spark: SparkSession, source: str, schema: str | None = None, *, sk
     ddl_schema = load_spec(SPEC_SOURCE, "person")["target"]["schema"]
     schema = schema or ddl_schema
     result: dict[str, Any] = {"status": "FAIL", "skip_database": skip_database, "source": source}
-    staged = staging_dir("omop", schema, run.run_id)
-    work = staged / "_work"
+    work = lake.work("omop", schema, run.run_id)
     try:
         with run.step("inputs") as record:
             inputs, lineage = read_inputs(spark, source)
@@ -337,8 +338,7 @@ def run_build(spark: SparkSession, source: str, schema: str | None = None, *, sk
         with run.step("transforms") as record:
             tables, maps, parts = build_tables(spark, schema, ddl_schema, inputs, lineage, run, work)
         with run.step("staged parquet") as record:
-            staged_tables, result["written"] = stage(spark, schema, tables, maps, lineage, parts["specs"], run,
-                                                     staged)
+            staged_tables, result["written"] = stage(spark, schema, tables, maps, lineage, parts["specs"], run)
             record["outputs"] = result["written"]
         with run.step("gates") as record:
             metrics = claim_metrics(parts["bene"], parts["claim_rows"], parts["keys"], parts["cv"], parts["mapping"],
@@ -354,10 +354,10 @@ def run_build(spark: SparkSession, source: str, schema: str | None = None, *, sk
             if failed:
                 raise BuildError(f"{len(failed)} gate(s) failed; nothing published")
         with run.step("publish"):
-            publish_all(schema, tables, maps, staged)
+            publish_all(schema, tables, maps, run.run_id)
         if not skip_database:
             with run.step("postgresql") as record:
-                frames = {name: spark.read.parquet(str(layer_path("omop", schema, name))) for name in TABLES}
+                frames = {name: spark.read.parquet(lake.published("omop", schema, name)) for name in TABLES}
                 result["database"] = load_database(spark, schema, frames, TABLES)
                 record["outputs"] = result["database"]
                 differ = [t for t in TABLES if result["database"][t] != result["written"][t]["rows"]]
@@ -370,7 +370,7 @@ def run_build(spark: SparkSession, source: str, schema: str | None = None, *, sk
         first_line = str(exc).strip().splitlines()[0][:200] if str(exc).strip() else ""
         result["note"] = f"— {type(exc).__name__}: {first_line}"
     finally:
-        drop_staging("omop", schema, run.run_id)
+        lake.cleanup("omop", schema, run.run_id, [*TABLES, *(keymap.table(n) for n in KEYMAPS)])
     return schema, result, run
 
 

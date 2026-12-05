@@ -13,6 +13,7 @@ from pathlib import Path
 from pyspark.sql import DataFrame, SparkSession, Window
 from pyspark.sql import functions as F
 
+from omop_lakehouse.common import lake
 from omop_lakehouse.common.paths import layer_path
 
 SCHEMA = "key string, id int"
@@ -22,10 +23,15 @@ def map_path(schema: str, name: str) -> Path:
     return layer_path("omop", schema) / "_keymaps" / name
 
 
+def table(name: str) -> str:
+    """The key map's table name under its CDM schema (lake locations)."""
+    return f"_keymaps/{name}"
+
+
 def read(spark: SparkSession, schema: str, name: str) -> DataFrame:
-    path = map_path(schema, name)
-    if path.exists():
-        return spark.read.parquet(str(path)).select("key", "id")
+    path = lake.published("omop", schema, table(name))
+    if path is not None:
+        return spark.read.parquet(path).select("key", "id")
     return spark.createDataFrame([], SCHEMA)
 
 

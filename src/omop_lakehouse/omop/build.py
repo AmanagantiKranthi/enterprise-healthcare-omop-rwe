@@ -27,9 +27,8 @@ import yaml
 from pyspark.sql import DataFrame, SparkSession
 from pyspark.sql import functions as F
 
-from omop_lakehouse.common import jdbc
-from omop_lakehouse.common.paths import layer_path, repo_root
-from omop_lakehouse.common.publish import drop_staging, publish, staging_dir
+from omop_lakehouse.common import jdbc, lake
+from omop_lakehouse.common.paths import repo_root
 from omop_lakehouse.common.runlog import RunContext, utc_now
 from omop_lakehouse.common.spark import get_spark
 from omop_lakehouse.common.specs import load_spec
@@ -76,22 +75,23 @@ def read_inputs(spark: SparkSession, source: str) -> tuple[dict[str, DataFrame],
     frames: dict[str, DataFrame] = {}
     lineage: dict[str, Any] = {"silver": {}}
     for table in SILVER_TABLES:
-        path = layer_path("silver", source, table)
-        if not (path / "_lineage.json").exists():
+        path = lake.published("silver", source, table)
+        if path is None or not lake.exists(lake.join(path, "_lineage.json")):
             raise BuildError(f"Silver table {table!r} not found (run omop_lakehouse.silver.build first)")
-        info = json.loads((path / "_lineage.json").read_text(encoding="utf-8"))
+        info = json.loads(lake.read_text(lake.join(path, "_lineage.json")))
         lineage["silver"][table] = {k: info[k] for k in ("silver_run_id", "silver_rows", "fingerprint")}
-        frames[table] = spark.read.parquet(str(path))
-    vocab = layer_path("silver", "vocab")
-    if not (vocab / "_snapshot.json").exists():
+        frames[table] = spark.read.parquet(path)
+    snapshot_file = lake.join(lake.root("silver", "vocab"), "_snapshot.json")
+    if not lake.exists(snapshot_file):
         raise BuildError("vocabulary snapshot not found (run omop_lakehouse.silver.vocab_snapshot first)")
-    snapshot = json.loads((vocab / "_snapshot.json").read_text(encoding="utf-8"))
+    snapshot = json.loads(lake.read_text(snapshot_file))
     lineage["vocabulary"] = {"release": snapshot["versions"]["None"], "snapshot_run_id": snapshot["run_id"],
                              "stcm_sha256": snapshot.get("stcm_sha256")}
     for table in VOCAB_TABLES:
-        if not (vocab / table).exists():
+        path = lake.published("silver", "vocab", table)
+        if path is None:
             raise BuildError(f"vocabulary snapshot has no {table!r} (rerun omop_lakehouse.silver.vocab_snapshot)")
-        frames[table] = spark.read.parquet(str(vocab / table))
+        frames[table] = spark.read.parquet(path)
     return frames, lineage
 
 
@@ -265,21 +265,21 @@ def fingerprint(df: DataFrame) -> str:
 def write_parquet(spark: SparkSession, schema: str, tables: dict[str, DataFrame], lineage: dict[str, Any],
                   metrics: dict[str, Any], run: RunContext) -> dict[str, dict[str, Any]]:
     """All tables to _staging, read back and fingerprinted, then swapped in together."""
-    staged = staging_dir("omop", schema, run.run_id)
     written: dict[str, dict[str, Any]] = {}
     try:
         for name, df in tables.items():
-            df.coalesce(1).write.mode("errorifexists").parquet(str(staged / name))
-            back = spark.read.parquet(str(staged / name))
+            target = lake.staged("omop", schema, name, run.run_id)
+            df.coalesce(1).write.mode("errorifexists").parquet(target)
+            back = spark.read.parquet(target)
             written[name] = {"rows": back.count(), "fingerprint": fingerprint(back)}
             info = {"schema": schema, "table": name, "run_id": run.run_id, **written[name], "inputs": lineage,
                     "spec": metrics["specs"][name], "code_sha256": run.code_sha256, "git_commit": run.git_commit,
                     "built_at": utc_now()}
-            (staged / name / "_lineage.json").write_text(json.dumps(info, indent=2) + "\n", encoding="utf-8")
+            lake.write_text(lake.join(target, "_lineage.json"), json.dumps(info, indent=2) + "\n")
         for name in tables:
-            publish(staged / name, layer_path("omop", schema, name))
+            lake.publish("omop", schema, name, run.run_id)
     finally:
-        drop_staging("omop", schema, run.run_id)
+        lake.cleanup("omop", schema, run.run_id, list(tables))
     return written
 
 
@@ -454,7 +454,7 @@ def run_build(spark: SparkSession, source: str, *, skip_database: bool = False,
             record["outputs"] = result["written"]
         if not skip_database:
             with run.step("postgresql") as record:
-                frames = {name: spark.read.parquet(str(layer_path("omop", schema, name))) for name in TABLES}
+                frames = {name: spark.read.parquet(lake.published("omop", schema, name)) for name in TABLES}
                 result["database"] = load_database(spark, schema, frames)
                 record["outputs"] = result["database"]
                 differ = [t for t in TABLES if result["database"][t] != result["written"][t]["rows"]]

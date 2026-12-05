@@ -1,7 +1,8 @@
 # ADR-008: AWS deployment — account, identity, encryption, storage, audit and cost guardrails
 
 - Status: AW-1 to AW-9 and AW-11 Accepted (2026-12-05, delegated by the project owner: "all approvals granted, go
-  ahead"); AW-10 Proposed until Week 7 Task 4. Closes the open item of ADR-003 (Glue 5.1 vs 6.0).
+  ahead"); AW-10 Proposed until Week 7 Task 4, AW-12 until Task 3 is verified. Closes the open item of ADR-003
+  (Glue 5.1 vs 6.0).
 - Deciders: project owner (delegated), mentor
 - Scope: Week 7 (Phase D). The local platform (Weeks 1–6) stays the reference; AWS runs the same code.
 
@@ -30,6 +31,7 @@
 | AW-9 | Glue version | AWS Glue 5.1 (Spark 3.5.6, Python 3.11, Scala 2.12, Java 17), Flex execution class for batch jobs | It is the runtime of the local Docker image (ADR-003), so the tested code is the deployed code. Glue 6.0 (Spark 4.1.1, Python 3.13, Scala 2.13) costs 30 % less per DPU-hour (Mumbai: 0.308 vs 0.44; Glue 5.x Flex: 0.29) and Glue 6.1 runs Spark 4.1.3 and Python 3.14, but Spark 4 changes behaviour; moving needs a Spark 4.1 local image and the golden and reconciliation tests first (follow-up) |
 | AW-10 | Gold warehouse (Proposed) | Amazon Redshift Serverless, base capacity 4 RPU, namespace encrypted with the data key, admin password managed by AWS Secrets Manager (no password in Terraform state), `COPY` from the `cdm` bucket's Parquet through a role under `/omop-lakehouse/`; network placement decided in Task 4 after inspecting the account's VPCs | Pay per second of query time; the 4-RPU minimum keeps a demo warehouse cheap |
 | AW-11 | Naming and tags | Prefix `omop-lakehouse-dev-`; tags `Project`, `Environment`, `ManagedBy`, `Repository` on everything, `Layer` and `DataClassification` on buckets. Resources without the prefix are never imported, changed or deleted | The account holds other work; the prefix and tags make ownership and cost attribution clear |
+| AW-12 | Pipeline on Glue (Proposed) | Bronze ingestion stays the tested local job (zip archives, SHA-256 against the download manifests, ledger); its outputs (landing files as published, Bronze Parquet, `_ledger.jsonl`, manifests) and the vocabulary snapshot (Parquet + `_snapshot.json`) are uploaded to S3 with SHA-256 checks. Silver and OMOP run as Glue 5.1 Flex jobs with `--skip-database`. One module `common/storage.py` gives the jobs a local or an `s3://` root per layer; locally it keeps today's folder-rename publish. On S3 a run writes `<table>/run=<run id>/`, then one `_current.json` pointer per table (a single PUT) names the published run and the Glue Data Catalog table location follows it; the previous run is kept for rollback. Code and `config/` ship as `--extra-py-files` / `--extra-files`; evidence and run manifests go to `artifacts/runs/<run id>/` and are downloaded into `docs/evidence/` | S3 has no rename, so the local swap cannot be atomic there; a pointer written last is. Moving only the transformation layers keeps the change to working code small, and the local rebuild must give the same fingerprints before and after the refactor. Done when the S3 output's fingerprints equal the local Parquet per table (MIMIC demo first, then SynPUF Sample 1) |
 
 Inline policy `omop-lakehouse-iam` on group `omop-lakehouse-deployers` (account ID replaced by `<account-id>`):
 

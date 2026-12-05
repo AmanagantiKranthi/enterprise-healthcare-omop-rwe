@@ -35,6 +35,7 @@ import yaml
 from pyspark.sql import SparkSession
 from pyspark.sql import functions as F
 
+from omop_lakehouse.common import lake
 from omop_lakehouse.common.paths import layer_path, repo_root
 from omop_lakehouse.common.runlog import RunContext, utc_now
 from omop_lakehouse.common.spark import get_spark
@@ -140,10 +141,10 @@ def ledger_path(source: str) -> Path:
 
 
 def read_ledger(source: str) -> list[dict[str, Any]]:
-    path = ledger_path(source)
-    if not path.exists():
+    location = lake.join(lake.root("bronze", source), "_ledger.jsonl")
+    if not lake.exists(location):
         return []
-    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    return [json.loads(line) for line in lake.read_text(location).splitlines() if line.strip()]
 
 
 def append_ledger(source: str, entry: dict[str, Any]) -> None:

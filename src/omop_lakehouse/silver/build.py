@@ -25,8 +25,8 @@ import yaml
 from pyspark.sql import Column, DataFrame, SparkSession, Window
 from pyspark.sql import functions as F
 
-from omop_lakehouse.common.paths import layer_path, repo_root
-from omop_lakehouse.common.publish import drop_staging, publish, staging_dir
+from omop_lakehouse.common import lake
+from omop_lakehouse.common.paths import repo_root
 from omop_lakehouse.common.runlog import RunContext, utc_now
 from omop_lakehouse.common.spark import get_spark
 from omop_lakehouse.ingestion.bronze import read_ledger
@@ -170,7 +170,7 @@ def build_table(spark: SparkSession, run: RunContext, source: str, cfg: dict[str
     t = cfg["tables"][table]
     batch = latest_batch(ledger, table)
     result.update(bronze_run_id=batch["run_id"], bronze_rows=batch["rows"])
-    bronze = spark.read.parquet(str(repo_root() / batch["path"]))
+    bronze = spark.read.parquet(lake.data_location(batch["path"]))
     data_columns = [c for c in bronze.columns if not c.startswith("_")]
     new = [c for c in data_columns if c not in t["columns"]]
     missing = [c for c in t["columns"] if c not in data_columns]
@@ -187,8 +187,8 @@ def build_table(spark: SparkSession, run: RunContext, source: str, cfg: dict[str
     quarantine = evaluated.where(F.size("_reasons") > 0).select(
         *[F.col(RAW + c).alias(c) for c in t["columns"]], "_reasons", "_dq_warnings", "_row_hash", *LINEAGE, *stamp)
     files = int(t.get("files", 1))
-    tmp_silver = staging_dir("silver", source, run.run_id) / table
-    tmp_quarantine = staging_dir("quarantine", source, run.run_id) / table
+    tmp_silver = lake.staged("silver", source, table, run.run_id)
+    tmp_quarantine = lake.staged("quarantine", source, table, run.run_id)
     try:
         silver.coalesce(files).write.mode("errorifexists").parquet(str(tmp_silver))
         quarantine.coalesce(1).write.mode("errorifexists").parquet(str(tmp_quarantine))
@@ -208,14 +208,14 @@ def build_table(spark: SparkSession, run: RunContext, source: str, cfg: dict[str
                    "silver_rows": silver_rows, "quarantine_rows": quarantine_rows,
                    "fingerprint": result["fingerprint"], "config_sha256": config_sha256(),
                    "code_sha256": run.code_sha256, "built_at": utc_now()}
-        (tmp_silver / "_lineage.json").write_text(json.dumps(lineage, indent=2) + "\n", encoding="utf-8")
-        publish(tmp_quarantine, layer_path("quarantine", source, table))
-        publish(tmp_silver, layer_path("silver", source, table))
+        lake.write_text(lake.join(tmp_silver, "_lineage.json"), json.dumps(lineage, indent=2) + "\n")
+        lake.publish("quarantine", source, table, run.run_id)
+        lake.publish("silver", source, table, run.run_id)
     finally:
         evaluated.unpersist()
         for layer in ("silver", "quarantine"):
-            drop_staging(layer, source, run.run_id)
-    parents[table] = spark.read.parquet(str(layer_path("silver", source, table)))
+            lake.cleanup(layer, source, run.run_id, [table])
+    parents[table] = spark.read.parquet(lake.published("silver", source, table))
     result["status"] = "PASS"
 
 
@@ -228,10 +228,10 @@ def parent_tables(spark: SparkSession, source: str, cfg: dict[str, Any], selecte
             continue
         if name in selected:
             raise SilverError(f"referenced table {name!r} failed in this run")
-        path = layer_path("silver", source, name)
-        if not path.exists():
+        path = lake.published("silver", source, name)
+        if path is None:
             raise SilverError(f"referenced table {name!r} has no Silver output yet")
-        parents[name] = spark.read.parquet(str(path))
+        parents[name] = spark.read.parquet(path)
 
 
 def run_silver(spark: SparkSession, source: str, *, tables: list[str] | None = None,
