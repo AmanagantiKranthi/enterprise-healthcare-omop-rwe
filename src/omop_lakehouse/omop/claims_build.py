@@ -45,6 +45,10 @@ VOCAB_TABLES = ("concept_source", "maps_to", "drug_ingredient")
 KEYMAPS = ("person", "location", "visit", "care_site", "provider")
 EVENT_TABLES = tuple(claims.EVENT_BUILDERS)
 PERIOD_TABLES = ("visit_occurrence", *EVENT_TABLES)
+# Tables whose rows must START inside an observation period; the other tables must lie inside one. A drug exposure
+# is observed on its dispensing date; its end date is inferred from the days supply and may run past the period end
+# (death, end of enrollment, 2010-12-31), decision CO-1 1.1.0.
+PERIOD_BY_START = ("drug_exposure",)
 PRIMARY_KEYS = {"location": "location_id", "care_site": "care_site_id", "provider": "provider_id",
                 "person": "person_id", "observation_period": "observation_period_id",
                 "visit_occurrence": "visit_occurrence_id", "condition_occurrence": "condition_occurrence_id",
@@ -223,6 +227,15 @@ def claim_metrics(bene: DataFrame, claim_rows: DataFrame, keys: DataFrame, cv: D
         zero[table] = {"rows": r["n"], "concept_0": r["z"] or 0, "source_concept_0": r["s"] or 0,
                        "fields": (std, std_max, src, src_max)}
     m["concept_zero"] = zero
+    op = tables["observation_period"]
+    drug = tables["drug_exposure"].alias("d").join(
+        op.alias("o"), (F.col("d.person_id") == F.col("o.person_id"))
+        & F.col("d.drug_exposure_start_date").between(F.col("o.observation_period_start_date"),
+                                                      F.col("o.observation_period_end_date")), "inner")
+    m["periods"] = {"rows": op.count(), "persons": op.select("person_id").distinct().count(),
+                    "persons_without": tables["person"].join(op, "person_id", "left_anti").count(),
+                    "drug_end_after_period": drug.where(F.col("d.drug_exposure_end_date")
+                                                        > F.col("o.observation_period_end_date")).count()}
     return m
 
 
@@ -247,6 +260,7 @@ def gates(tables: dict[str, DataFrame], metrics: dict[str, Any], ddl_schema: str
                                                   F.col("observation_period_end_date").alias("_pe"))
     for name in PERIOD_TABLES:
         start, end = DATES[name]
+        end = None if name in PERIOD_BY_START else end
         ev = tables[name].select("person_id", F.col(start).alias("_s"),
                                  F.coalesce(F.col(end), F.col(start)).alias("_e") if end else F.col(start).alias("_e"))
         inside = ev.join(periods, (ev["person_id"] == periods["person_id"]) & (F.col("_s") >= F.col("_ps"))
@@ -400,7 +414,11 @@ def write_evidence(schema: str, run: RunContext, result: dict[str, Any]) -> Path
             lines.append(f"| {t} | {c['rows']:,} | {c['included']:,} | {c['dates_inherited']:,} | {conflicts} | "
                          f"{c.get('own_keys', 0):,} | {c.get('rolled_up', 0):,} |")
         lines += ["", f"- Persons in the beneficiary files: {m['persons_in_source']:,}; with attributes that change "
-                  f"between years (latest year used, CP-1): {m['persons_changing_between_years']:,}", "",
+                  f"between years (latest year used, CP-1): {m['persons_changing_between_years']:,}",
+                  f"- Observation periods (CO-1): {m['periods']['rows']:,} for {m['periods']['persons']:,} persons; "
+                  f"persons without an enrolled month and without an event (no period, the person row is kept): "
+                  f"{m['periods']['persons_without']:,}; drug exposures whose inferred end date runs past the end of "
+                  f"their period (dispensing date inside): {m['periods']['drug_end_after_period']:,}", "",
                   "## Codes and domains (decisions CE-1, CE-2)", "",
                   "| Kind | Event rows | With a source concept | With a standard target |",
                   "| --- | ---: | ---: | ---: |"]

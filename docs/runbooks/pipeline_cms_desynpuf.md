@@ -43,7 +43,11 @@ Synthetic data (CMS public use file), not real patients. Nothing under `data/` i
 Steps 9 to 13 read PostgreSQL heavily (63 million CDM rows): WebAPI and ATLAS stopped, nothing else running. The
 reconciliation keeps its work tables (`src_cms.rc_*`, several GB) only while it runs. Once the constraints of step 10
 exist, a rebuild (step 8) still swaps the content in one transaction, but the copy checks every foreign key and
-maintains every index, so it takes longer.
+maintains every index row by row. For a full rebuild of Sample 1, take the constraints off first, in reverse order
+(`apply_cdm_ddl.py --step foreign_keys --schema cdm_synpuf --drop`, then `--step indices ... --drop`, then
+`--step primary_keys ... --drop`), rebuild (step 8), then run step 10 again: built in bulk, the 23 primary keys, 49
+indices and 156 strict foreign keys took 19 s, 105 s and 94 s on Sample 1 (2026-12-05), and every foreign key is
+still validated against all rows.
 
 The CDM build keeps key maps (desynpuf_id → person_id, visit key → visit_occurrence_id, care site, provider,
 location) in `data/omop/<schema>/_keymaps/`: IDs stay the same on every rebuild and a new delivery gets new IDs after

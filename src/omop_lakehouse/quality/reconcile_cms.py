@@ -378,14 +378,14 @@ SELECT (SELECT count(*) FROM {cdm}.cdm_source) - 1
     for table, domain in EVENT_TABLES.items():
         out[f"{table}_rows_differ"] = differ(cdm, table, {**common, **event_columns[table]},
                                              f"{stg}.rc_events WHERE domain = '{domain}'")
-    # CO-1: enrolled years (coverage months > 0; Jan 1 to Dec 31 or the death date) united with the visits and the
-    # drug exposures, merged when they overlap or touch.
+    # CO-1 (1.1.0): enrolled years (coverage months > 0; Jan 1 to Dec 31 or the death date) united with the visits and
+    # the dispensing dates of the drug exposures, merged when they overlap or touch.
     intervals = (f"SELECT kp.id AS person_id, make_date(b.year, 1, 1) AS s, "
                  f"LEAST(make_date(b.year, 12, 31), b.death) AS e FROM {stg}.rc_bene b "
                  f"LEFT JOIN {stg}.rc_km_person kp ON kp.key = b.desynpuf_id WHERE b.months > 0 "
                  f"AND make_date(b.year, 1, 1) <= LEAST(make_date(b.year, 12, 31), b.death) "
                  f"UNION ALL SELECT person_id, visit_start_date, visit_end_date FROM {stg}.rc_visits "
-                 f"UNION ALL SELECT person_id, start_date, end_date FROM {stg}.rc_events WHERE domain = 'Drug'")
+                 f"UNION ALL SELECT person_id, start_date, start_date FROM {stg}.rc_events WHERE domain = 'Drug'")
     out["observation_period_rows_differ"] = differ(cdm, "observation_period", {
         "observation_period_id": "ROW_NUMBER() OVER (ORDER BY person_id, s)", "person_id": "person_id",
         "observation_period_start_date": "s", "observation_period_end_date": "e",
@@ -435,7 +435,7 @@ DESCRIPTIONS = {
     "device_exposure_rows_differ": "every row recomputed (routed by the target's domain)",
     "measurement_rows_differ": "every row recomputed (routed by the target's domain)",
     "observation_rows_differ": "every row recomputed (routed by the target's domain)",
-    "observation_period_rows_differ": "enrolled years + visits + drug exposures, merged when touching (CO-1)",
+    "observation_period_rows_differ": "enrolled years + visits + drug dispensing dates, merged (CO-1 1.1.0)",
     "condition_era_rows_differ": "condition eras recomputed in SQL from CONDITION_OCCURRENCE (30-day window)",
     "drug_era_rows_differ": "drug eras recomputed in SQL from DRUG_EXPOSURE and concept_ancestor (30-day window)",
 }

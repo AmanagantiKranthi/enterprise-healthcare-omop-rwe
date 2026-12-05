@@ -1,7 +1,8 @@
 # ADR-007: Claims ETL — CMS DE-SynPUF Sample 1 to OMOP CDM 5.4 `cdm_synpuf`
 
 - Status: Accepted (2026-12-04, delegated by the project owner: "all approvals granted, go ahead"); CV-3 revised
-  2026-12-05 (found while writing the SQL reconciliation, see Consequences)
+  2026-12-05 (found while writing the SQL reconciliation, see Consequences); CO-1 revised 2026-12-05 (found by the
+  DataQualityDashboard run, see Consequences)
 - Deciders: project owner (delegated), mentor
 - References (pinned): OHDSI ETL-CMS @ `30dc50907993d65e376609ceb692a3e12921d88a` — design document
   `RabbitInAHat/CDMv5_CMS_MDCR_ETL.docx` (the "ETL document" below) and the Python ETL
@@ -33,7 +34,7 @@
 | CK-1 | Keys | Persistent key maps (local Parquet next to the CDM): person ← `desynpuf_id`, visit ← visit key, care site ← `prvdr_num`, provider ← NPI, location ← state + county. New keys get the next numbers in sorted order; existing keys never change. Event IDs: 1..n over a total sort order (as MIMIC decision C-1) | DE-SynPUF IDs are text (16 hex characters) and OMOP keys are integers; a key map keeps IDs stable across rebuilds and new deliveries, so downstream references (cohorts, notes) do not break |
 | CP-1 | Person attributes | From the latest beneficiary year the person appears in (ETL-CMS `LatestYearData`) | In Sample 1 birth date, sex, race, state and county never change between years; only the death date appears in the year of death (3,647 persons: 1,784 in 2009, 1,863 in 2010). One rule for a future delivery that does change, counted in the evidence |
 | CP-2 | Race and ethnicity | ETL document: race 1 → 8527 White, 2 → 8516 Black, 3 and 5 → 0; ethnicity 5 → 38003563 Hispanic, 1 and 2 → 38003564 Not Hispanic, 3 → 0 | The CMS race code is one category per person (Hispanic is a category of it); follows the reference |
-| CO-1 | Observation periods | Enrollment years (any coverage month count > 0 → 1 Jan–31 Dec of that year, ending at the death date) united with the dates of every visit and drug exposure, merged when they overlap or touch | Claims data is observable while enrolled (ETL document); events outside enrollment (claims starting in late 2007) still need a period. Every event then lies in a period (build gate) |
+| CO-1 | Observation periods | Enrollment years (any coverage month count > 0 → 1 Jan–31 Dec of that year, ending at the death date) united with the dates of every visit and the dispensing date of every drug exposure, merged when they overlap or touch. Revised 2026-12-05 (spec 1.1.0): 1.0.0 used the drug exposure's inferred end date (start + days supply − 1), which extended 624 periods more than 60 days past death and 21,910 periods past 2010-12-31, the end of the data | Claims data is observable while enrolled (ETL document); events outside enrollment (claims starting in late 2007) still need a period. Every event then lies in a period (build gate; a drug exposure by its dispensing date, as in the ETL-CMS Python ETL); a drug end date may run past the period end |
 | CV-1 | Visits | One visit per distinct (person, claim type, from date, thru date, institution): `prvdr_num` for inpatient and outpatient, `tax_num_1` for carrier (ETL-CMS key). Outpatient and carrier visits lying within an inpatient visit's dates join that inpatient visit (ETL document rules 1A, 1B2) | One stay = one visit; the professional and facility claims during a stay are parts of it. The NPI-based linking rules (2A–2F) are not implemented: DE-SynPUF NPIs and tax numbers are synthetic |
 | CV-2 | Visit concept and type | Inpatient 9201, outpatient 9202, carrier outside a stay 9202. Type: inpatient 32853, outpatient 32859, carrier 32871 | CDM 5.4 needs a standard Visit concept (the ETL document's 0 predates it; DataQualityDashboard checks it); DE-SynPUF has no place of service |
 | CV-3 | Claim segments and dates | A claim is one visit: every segment carries the claim's dates, `prvdr_num` and attending NPI (the first non-empty value in segment order); claims still without a from date are skipped (ETL-CMS); dates = `clm_from_dt` / `clm_thru_dt`. Revised 2026-12-05 (specs 1.1.0): 1.0.0 filled only empty segment-2 fields, so a segment 2 naming another provider number became a second visit of the same claim (Sample 1: 48 inpatient and 7,655 outpatient claims), and the claim's events took either visit | Keeps the diagnoses of continuation rows (ETL-CMS loses them); one claim, one encounter; counted |
@@ -51,6 +52,10 @@
   found two spec problems: CV-3 left a claim with two visits when its segments named different provider numbers
   (fixed in the code and specs 1.1.0), and the event specs' ID rule text named a non-unique order that the code did
   not use (text corrected; IDs were already unique).
+- 2026-12-05: the first DataQualityDashboard run on `cdm_synpuf` failed `plausibleBeforeDeath` on the observation
+  period end date (624 of 5,637 periods of persons who died end more than 60 days after death). Every one was
+  extended by a drug exposure's inferred end date; no visit or dispensing date lies more than 60 days after death.
+  CO-1 now uses the dispensing date (spec 1.1.0); review in `docs/quality/dqd_cdm_synpuf_review.md`.
 
 - The specs `config/mappings/cms_desynpuf_sample1/*.yaml` carry these decisions per field; the build module is
   separate from the MIMIC build but reuses its tested parts (DDL conformance, eras, publishing, atomic load).

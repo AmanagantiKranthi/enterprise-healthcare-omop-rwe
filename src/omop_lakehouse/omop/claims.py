@@ -454,15 +454,16 @@ EVENT_BUILDERS = {"condition_occurrence": condition_occurrence, "procedure_occur
 # --- observation periods, care sites, providers --------------------------------------------------------------------
 
 def observation_period(enrolled: DataFrame, visits: DataFrame, drugs: DataFrame, spec: dict[str, Any]) -> DataFrame:
-    """CO-1: enrolled intervals (with person_id) united with visit and drug exposure intervals, merged when they
-    overlap or touch."""
+    """CO-1 (spec 1.1.0): enrolled intervals (with person_id) united with the visits (start .. end) and the dispensing
+    date of every drug exposure, merged when they overlap or touch. The drug end date is inferred from the days supply,
+    not observed, so it does not extend a period (1.0.0 used it: periods ran past death and past 2010-12-31)."""
     from omop_lakehouse.common.keymap import ordered_ids
     from omop_lakehouse.omop.transforms import islands
     intervals = reduce(DataFrame.unionByName, [
         enrolled.select("person_id", "_s", "_e"),
         visits.select("person_id", F.col("visit_start_date").alias("_s"), F.col("visit_end_date").alias("_e")),
         drugs.select("person_id", F.col("drug_exposure_start_date").alias("_s"),
-                     F.col("drug_exposure_end_date").alias("_e"))])
+                     F.col("drug_exposure_start_date").alias("_e"))])
     periods = (islands(intervals, ["person_id"], 1).groupBy("person_id", "_grp")
                .agg(F.min("_s").alias("observation_period_start_date"),
                     F.max("_e").alias("observation_period_end_date")).drop("_grp"))

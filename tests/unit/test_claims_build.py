@@ -1,6 +1,7 @@
 """Claims ETL (ADR-007) on a tiny synthetic DE-SynPUF: persons and their latest year, enrollment periods merged with
-claim dates, segment-2 dates, the inpatient visit roll-up, de-duplicated claim codes, the ICD-9 procedure-field
-fallback, domain routing, Part D dates, death, and key maps that keep IDs stable across runs. No real data."""
+claim dates and drug dispensing dates, segment-2 dates, the inpatient visit roll-up, de-duplicated claim codes, the
+ICD-9 procedure-field fallback, domain routing, Part D dates, death, and key maps that keep IDs stable across runs.
+No real data."""
 
 from __future__ import annotations
 
@@ -57,7 +58,9 @@ DATA = {
         {"desynpuf_id": A, "pde_id": 400, "srvc_dt": date(2009, 4, 1), "prod_srvc_id": "00002010102",
          "qty_dspnsd_num": 60.0, "days_suply_num": 30},
         {"desynpuf_id": B, "pde_id": 401, "srvc_dt": date(2008, 2, 1), "prod_srvc_id": "99999999999",
-         "qty_dspnsd_num": 0.0, "days_suply_num": 0}],
+         "qty_dspnsd_num": 0.0, "days_suply_num": 0},
+        {"desynpuf_id": B, "pde_id": 402, "srvc_dt": date(2009, 5, 20), "prod_srvc_id": "12345678901",   # supply
+         "qty_dspnsd_num": 90.0, "days_suply_num": 90}],                         # runs past death (CO-1 1.1.0)
 }
 CONCEPTS = [  # concept_id, domain, vocabulary, code
     (44821949, "Condition", "ICD9CM", "401.9"), (44836914, "Condition", "ICD9CM", "250.00"),
@@ -160,12 +163,15 @@ def test_claims_build(spark, repo):
     assert drugs["99999999999"]["drug_concept_id"] == 0 and drugs["99999999999"]["days_supply"] is None
     assert drugs["99999999999"]["drug_exposure_end_date"] == date(2008, 2, 1)
     assert drugs["J1100"]["visit_occurrence_id"] is not None
+    assert drugs["12345678901"]["drug_exposure_end_date"] == date(2009, 8, 17)     # inferred end after death
 
     periods = sorted((r["person_id"], r["observation_period_start_date"], r["observation_period_end_date"])
                      for r in out["observation_period"].collect())
     assert periods == sorted([(pid[A], date(2008, 1, 1), date(2010, 12, 31)),
                               (pid[B], date(2007, 12, 30), date(2009, 6, 1)),
                               (pid[C], date(2008, 5, 5), date(2008, 5, 5))])
+    # the period of B ends at death: the dispensing date counts, the inferred supply end does not (CO-1 1.1.0)
+    assert m["periods"] == {"rows": 3, "persons": 3, "persons_without": 0, "drug_end_after_period": 1}
 
 
 def test_key_maps_keep_ids_across_runs(spark, repo):
