@@ -31,3 +31,12 @@ Appended by `scripts/apply_cdm_ddl.py`. Times are UTC.
 | 2026-12-04T12:51:58+00:00 | foreign_keys | vocab | ran | 22 | 74.64 | 22/22 objects present |
 | 2026-12-04T12:54:46+00:00 | foreign_keys | cdm_mimic | ran | 156 | 4.06 | 156/156 objects present |
 | 2026-12-05T04:05:03+00:00 | schemas | all | ran | 26 | 0.13 | 13 schemas present |
+| 2026-12-05T04:43:43+00:00 | primary_keys | cdm_synpuf | ran | 23 | 18.96 | 23/23 objects present |
+| 2026-12-05T04:45:28+00:00 | indices | cdm_synpuf | ran | 71 | 104.96 | 49/49 objects present |
+| 2026-12-05T04:47:03+00:00 | foreign_keys | cdm_synpuf | ran | 156 | 94.30 | 156/156 objects present |
+| 2026-12-05T05:49:38+00:00 | drop_foreign_keys | cdm_synpuf | ran | 156 | 0.17 | 156 dropped |
+| 2026-12-05T05:49:39+00:00 | drop_indices | cdm_synpuf | ran | 49 | 0.12 | 49 dropped |
+| 2026-12-05T05:49:39+00:00 | drop_primary_keys | cdm_synpuf | ran | 23 | 0.12 | 23 dropped |
+| 2026-12-05T06:07:44+00:00 | primary_keys | cdm_synpuf | ran | 23 | 15.70 | 23/23 objects present |
+| 2026-12-05T06:09:37+00:00 | indices | cdm_synpuf | ran | 71 | 113.42 | 49/49 objects present |
+| 2026-12-05T06:11:08+00:00 | foreign_keys | cdm_synpuf | ran | 156 | 90.35 | 156/156 objects present |
