@@ -180,7 +180,7 @@ def build_tables(spark: SparkSession, schema: str, ddl_schema: str, inputs: dict
     tables = {name: df if name in event_tables or name == "visit_occurrence"
               else cdm_ddl.conform(df, ddl_schema, name) for name, df in built.items()}
     parts = {"bene": bene, "claim_rows": claim_rows, "keys": keys, "cv": cv, "mapping": mapping, "events": events,
-             "specs": specs}
+             "specs": specs, "silver": silver}
     return tables, maps, parts
 
 
@@ -330,6 +330,9 @@ def run_build(spark: SparkSession, source: str, schema: str | None = None, *, sk
             metrics = claim_metrics(parts["bene"], parts["claim_rows"], parts["keys"], parts["cv"], parts["mapping"],
                                     parts["events"], staged_tables)
             metrics["specs"] = {t: f"{s['version']} ({s['status']})" for t, s in parts["specs"].items()}
+            for claim_type, n in claims.segment_conflicts(parts["silver"]).items():
+                if claim_type in metrics["claims"]:
+                    metrics["claims"][claim_type]["segment_provider_conflicts"] = n
             result["metrics"] = metrics
             result["gates"] = gates(staged_tables, metrics, ddl_schema)
             failed = [g for g in result["gates"] if not g["ok"]]
@@ -389,10 +392,12 @@ def write_evidence(schema: str, run: RunContext, result: dict[str, Any]) -> Path
                   for g in result["gates"]] + [""]
     if m:
         lines += ["## Claims and visits (decisions CV-1 to CV-3)", "",
-                  "| Claim type | Rows | Included (from date) | Dates from segment 1 | Visit keys | Rolled up into an "
-                  "inpatient visit |", "| --- | ---: | ---: | ---: | ---: | ---: |"]
+                  "| Claim type | Rows | Included (from date) | Dates from segment 1 | Claims whose segments name "
+                  "another provider number (claim value used) | Visit keys | Rolled up into an inpatient visit |",
+                  "| --- | ---: | ---: | ---: | ---: | ---: | ---: |"]
         for t, c in sorted(m["claims"].items()):
-            lines.append(f"| {t} | {c['rows']:,} | {c['included']:,} | {c['dates_inherited']:,} | "
+            conflicts = f"{c['segment_provider_conflicts']:,}" if "segment_provider_conflicts" in c else "-"
+            lines.append(f"| {t} | {c['rows']:,} | {c['included']:,} | {c['dates_inherited']:,} | {conflicts} | "
                          f"{c.get('own_keys', 0):,} | {c.get('rolled_up', 0):,} |")
         lines += ["", f"- Persons in the beneficiary files: {m['persons_in_source']:,}; with attributes that change "
                   f"between years (latest year used, CP-1): {m['persons_changing_between_years']:,}", "",

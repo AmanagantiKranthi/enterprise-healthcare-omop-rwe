@@ -3,7 +3,9 @@
 spec: device_exposure
 source: cms_desynpuf_sample1
 status: reviewed
-version: 1.0.0
+version: 1.1.0
+changes:
+  - {version: 1.1.0, date: "2026-12-05", change: "CV-3 revised (a claim is one visit, so every event of a claim has the claim's visit); ID rule text now states the implemented order (the 1.0.0 text named a non-unique order; found by the SQL reconciliation)"}
 review:
   reviewed_by: project owner (delegated)
   reviewed_on: "2026-12-04"
@@ -24,7 +26,7 @@ profiling: >-
   2026-12-04 (Sample 1): ICD-9-CM diagnosis occurrences 22,111,034 (99.95% with a target); ICD-9 procedure fields 96,379; HCPCS fields 12,620,265 (13.1% HCPCS Level II, 86.9% CPT-4 pattern); NDC 5,552,421 (99.56% with a target). Target domains of the claim codes: Condition, Observation, Procedure, Measurement, Drug, Device, Episode, Provider.
 
 fields:
-  device_exposure_id: {rule: "1..n ORDER BY person_id, visit_occurrence_id, device_source_value, device_concept_id (decision CK-1)"}
+  device_exposure_id: {rule: "1..n ORDER BY person_id, claim type, clm_id, code kind, source value, device_concept_id (unique: one row per claim, code and target; decision CK-1)"}
   person_id: {rule: keymap person on desynpuf_id, from: [inpatient_claims.desynpuf_id, outpatient_claims.desynpuf_id, carrier_claims_a.desynpuf_id, carrier_claims_b.desynpuf_id]}
   device_concept_id: {rule: standard_target (0 when none), from: [inpatient_claims.icd9_dgns_cd_1, inpatient_claims.icd9_prcdr_cd_1, inpatient_claims.hcpcs_cd_1, outpatient_claims.icd9_dgns_cd_1, outpatient_claims.hcpcs_cd_1, carrier_claims_a.hcpcs_cd_1, carrier_claims_a.line_icd9_dgns_cd_1, carrier_claims_b.hcpcs_cd_1]}
   device_exposure_start_date: {rule: claim from date, from: [inpatient_claims.clm_from_dt, outpatient_claims.clm_from_dt, carrier_claims_a.clm_from_dt, carrier_claims_b.clm_from_dt]}
@@ -84,9 +86,14 @@ decisions:
     choice: claim type and header/detail level, CDM 5.4 Type Concept vocabulary
     why: The ETL-CMS type concepts (e.g. 45756835) were replaced in 2020.
   - id: CV-3
-    topic: claims without a from date
-    choice: segment 2 takes segment 1's dates; claims still without a from date are skipped
-    why: ETL-CMS skips them; inheriting the dates keeps the codes of continuation rows.
+    topic: claim segments and claims without a from date
+    choice: >-
+      a claim is one visit: every segment carries the claim's dates, provider number and attending NPI (the first
+      non-empty value in segment order); claims still without a from date are skipped
+    why: >-
+      ETL-CMS skips rows without a from date; taking the claim's values keeps the codes of continuation rows and
+      gives each claim exactly one visit (Sample 1: 48 inpatient and 7,655 outpatient claims name another provider
+      number on segment 2, which made a second visit for one claim in spec 1.0.0).
 
 quality_checks:
   - every row inside an observation period of its person; every visit_occurrence_id exists

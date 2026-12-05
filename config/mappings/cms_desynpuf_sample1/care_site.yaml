@@ -3,11 +3,13 @@
 spec: care_site
 source: cms_desynpuf_sample1
 status: reviewed
-version: 1.0.0
+version: 1.1.0
+changes:
+  - {version: 1.1.0, date: "2026-12-05", change: "care sites are the provider numbers of the claims after CV-3 1.1.0 (a segment-2 provider number that differs from the claim's is no longer a care site)"}
 review:
   reviewed_by: project owner (delegated)
   reviewed_on: "2026-12-04"
-  approved_decisions: [CK-1, CS-1]
+  approved_decisions: [CK-1, CS-1, CV-3]
   basis: "ADR-007; profiling of Sample 1 2026-12-04"
 target: {cdm_version: "5.4", schema: cdm_synpuf, table: care_site}
 grain: one row per distinct prvdr_num of the included inpatient and outpatient claims
@@ -23,7 +25,7 @@ fields:
   care_site_name: {rule: "NULL (not in source)"}
   place_of_service_concept_id: {rule: "concepts.inpatient_facility if the number is on any inpatient claim, else concepts.outpatient_facility", from: [inpatient_claims.prvdr_num]}
   location_id: {rule: "NULL (facility addresses are not in DE-SynPUF)"}
-  care_site_source_value: {rule: prvdr_num, from: [inpatient_claims.prvdr_num, outpatient_claims.prvdr_num]}
+  care_site_source_value: {rule: "prvdr_num of the claim (decision CV-3)", from: [inpatient_claims.prvdr_num, outpatient_claims.prvdr_num]}
   place_of_service_source_value: {rule: "'Inpatient Facility' or 'Outpatient Facility' (ETL document)"}
 
 concepts:

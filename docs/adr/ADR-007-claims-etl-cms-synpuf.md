@@ -1,6 +1,7 @@
 # ADR-007: Claims ETL — CMS DE-SynPUF Sample 1 to OMOP CDM 5.4 `cdm_synpuf`
 
-- Status: Accepted (2026-12-04, delegated by the project owner: "all approvals granted, go ahead")
+- Status: Accepted (2026-12-04, delegated by the project owner: "all approvals granted, go ahead"); CV-3 revised
+  2026-12-05 (found while writing the SQL reconciliation, see Consequences)
 - Deciders: project owner (delegated), mentor
 - References (pinned): OHDSI ETL-CMS @ `30dc50907993d65e376609ceb692a3e12921d88a` — design document
   `RabbitInAHat/CDMv5_CMS_MDCR_ETL.docx` (the "ETL document" below) and the Python ETL
@@ -35,7 +36,7 @@
 | CO-1 | Observation periods | Enrollment years (any coverage month count > 0 → 1 Jan–31 Dec of that year, ending at the death date) united with the dates of every visit and drug exposure, merged when they overlap or touch | Claims data is observable while enrolled (ETL document); events outside enrollment (claims starting in late 2007) still need a period. Every event then lies in a period (build gate) |
 | CV-1 | Visits | One visit per distinct (person, claim type, from date, thru date, institution): `prvdr_num` for inpatient and outpatient, `tax_num_1` for carrier (ETL-CMS key). Outpatient and carrier visits lying within an inpatient visit's dates join that inpatient visit (ETL document rules 1A, 1B2) | One stay = one visit; the professional and facility claims during a stay are parts of it. The NPI-based linking rules (2A–2F) are not implemented: DE-SynPUF NPIs and tax numbers are synthetic |
 | CV-2 | Visit concept and type | Inpatient 9201, outpatient 9202, carrier outside a stay 9202. Type: inpatient 32853, outpatient 32859, carrier 32871 | CDM 5.4 needs a standard Visit concept (the ETL document's 0 predates it; DataQualityDashboard checks it); DE-SynPUF has no place of service |
-| CV-3 | Claim segments and dates | A segment-2 claim row takes the dates of segment 1 of the same claim; claims still without a from date are skipped (ETL-CMS); dates = `clm_from_dt` / `clm_thru_dt` | Keeps the diagnoses of continuation rows (ETL-CMS loses them); counted |
+| CV-3 | Claim segments and dates | A claim is one visit: every segment carries the claim's dates, `prvdr_num` and attending NPI (the first non-empty value in segment order); claims still without a from date are skipped (ETL-CMS); dates = `clm_from_dt` / `clm_thru_dt`. Revised 2026-12-05 (specs 1.1.0): 1.0.0 filled only empty segment-2 fields, so a segment 2 naming another provider number became a second visit of the same claim (Sample 1: 48 inpatient and 7,655 outpatient claims), and the claim's events took either visit | Keeps the diagnoses of continuation rows (ETL-CMS loses them); one claim, one encounter; counted |
 | CE-1 | Events | Every code of every code field of an included claim, and every Part D event: source concept by field (diagnosis fields → ICD9CM, dots ignored; procedure fields → ICD9Proc, else ICD9CM; HCPCS fields → HCPCS; NDC → NDC), one row per valid 'Maps to' target, table by the target's domain; a code without a target stays in its field's home domain with concept 0; domains without a table here (Episode, Provider, …) are counted, not written | The pattern of the MIMIC events (Week 4 D6, D7) and of ETL-CMS (`domain_destination_file_list`) |
 | CE-2 | Duplicates within a claim | The same code in several positions of one claim gives one event; condition status from the best position: principal (`icd9_dgns_cd_1`) 32902 > admitting 32901 > other 32908 | ETL-CMS writes a header code and the same line code twice; one claim states a diagnosis once |
 | CE-3 | Event type concepts | By claim type and level: inpatient header 32855, inpatient detail 32854, outpatient header 32861, outpatient detail 32860, carrier header 32873, carrier line 32872, Part D 32869 | CDM 5.4 Type Concept vocabulary (verified standard in the bundle) |
@@ -45,6 +46,11 @@
 | CT-1 | Golden test | The DE_0 fixture runs through the same code into a separate Parquet output and is compared with ETL-CMS's hand-coded output on source-level facts (persons, periods, visits, source codes, dates); target concept differences from the newer vocabulary are reported, not failed | The expected output was made with a 2015 vocabulary and CDM 5.0 |
 
 ## Consequences
+
+- 2026-12-05: restating the specs as an independent SQL implementation (`omop_lakehouse.quality.reconcile_cms`)
+  found two spec problems: CV-3 left a claim with two visits when its segments named different provider numbers
+  (fixed in the code and specs 1.1.0), and the event specs' ID rule text named a non-unique order that the code did
+  not use (text corrected; IDs were already unique).
 
 - The specs `config/mappings/cms_desynpuf_sample1/*.yaml` carry these decisions per field; the build module is
   separate from the MIMIC build but reuses its tested parts (DDL conformance, eras, publishing, atomic load).

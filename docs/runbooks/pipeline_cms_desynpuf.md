@@ -34,6 +34,16 @@ Synthetic data (CMS public use file), not real patients. Nothing under `data/` i
 | 6 | CDM build, fixture | `spark python3.11 -m omop_lakehouse.omop.claims_build --source etl_cms_de0 --schema cdm_synpuf_de0 --skip-database` | `omop_cdm_synpuf_de0.md` | every gate 0; Parquet only |
 | 7 | Golden test | `spark python3.11 -m omop_lakehouse.quality.golden_cms --schema cdm_synpuf_de0` | `golden_etl_cms_de0.md` | every difference from the ETL-CMS expected output explained in `config/quality/golden_etl_cms_de0.yaml` |
 | 8 | CDM build, Sample 1 | `sample1 python3.11 -m omop_lakehouse.omop.claims_build --source cms_desynpuf_sample1` | `omop_cdm_synpuf.md` | every gate 0; PostgreSQL rows = Parquet rows |
+| 9 | Reconciliation | `sample1 python3.11 -m omop_lakehouse.quality.reconcile_cms --source cms_desynpuf_sample1` | `reconciliation_cms_desynpuf_sample1.md` | the claims ETL restated in SQL on `src_cms` + `vocab`: 0 rows differ in each of the 16 CDM tables; expected counts from Week 1; copies and reruns equal |
+| 10 | Constraints | `.\.venv\Scripts\python.exe scripts\apply_cdm_ddl.py --step primary_keys --schema cdm_synpuf`, then `--step indices`, then `--step foreign_keys` | `cdm_ddl_execution_log.md` | each step `ran` (strict foreign keys: no orphan row) |
+| 11 | Results schema | `.\.venv\Scripts\python.exe scripts\apply_cdm_ddl.py --step schemas` | `cdm_ddl_execution_log.md` | `results_synpuf` and `cdm_synpuf_load` present |
+| 12 | Achilles | `docker compose -f docker/compose.yaml --profile hades run --rm hades Rscript ohdsi/achilles/run_achilles.R --cdm cdm_synpuf --results results_synpuf --vocab vocab` | `data/quality/cdm_synpuf/achilles/summary.json` | PASS line; no result row below the small-cell count 5 |
+| 13 | DataQualityDashboard | `... Rscript ohdsi/dqd/run_dqd.R --cdm cdm_synpuf --results results_synpuf --vocab vocab`, then `spark python3.11 -m omop_lakehouse.quality.dqd_report --cdm cdm_synpuf` | `dqd_cdm_synpuf.md` | no check ends with an error; every failed check explained in `docs/quality/dqd_cdm_synpuf_review.md` |
+
+Steps 9 to 13 read PostgreSQL heavily (63 million CDM rows): WebAPI and ATLAS stopped, nothing else running. The
+reconciliation keeps its work tables (`src_cms.rc_*`, several GB) only while it runs. Once the constraints of step 10
+exist, a rebuild (step 8) still swaps the content in one transaction, but the copy checks every foreign key and
+maintains every index, so it takes longer.
 
 The CDM build keeps key maps (desynpuf_id → person_id, visit key → visit_occurrence_id, care site, provider,
 location) in `data/omop/<schema>/_keymaps/`: IDs stay the same on every rebuild and a new delivery gets new IDs after

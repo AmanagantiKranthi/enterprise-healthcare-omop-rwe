@@ -3,7 +3,9 @@
 spec: visit_occurrence
 source: cms_desynpuf_sample1
 status: reviewed
-version: 1.0.0
+version: 1.1.0
+changes:
+  - {version: 1.1.0, date: "2026-12-05", change: "CV-3 revised: the claim's dates, provider number and attending NPI for every segment (first non-empty in segment order); 1.0.0 kept a segment-2 provider number and made a second visit for 48 inpatient and 7,655 outpatient claims"}
 review:
   reviewed_by: project owner (delegated)
   reviewed_on: "2026-12-04"
@@ -44,9 +46,9 @@ fields:
 
 derived:
   claim_dates: >-
-    Segment-2 rows take clm_from_dt, clm_thru_dt, prvdr_num and at_physn_npi of segment 1 of the same clm_id when
-    they have none (decision CV-3), so the segments of a claim share one visit key; rows still
-    without a from date are skipped and counted.
+    Every segment of a claim carries the claim's clm_from_dt, clm_thru_dt, prvdr_num and at_physn_npi: the first
+    non-empty value in segment order within the clm_id (decision CV-3), so the segments of a claim share one visit
+    key even when segment 2 names another provider number; rows still without a from date are skipped and counted.
   visit_key: >-
     (person, claim type, clm_from_dt, clm_thru_dt, institution) with institution = prvdr_num for inpatient and
     outpatient and tax_num_1 for carrier (ETL-CMS). Roll-up (decision CV-1): an outpatient or carrier key whose
@@ -73,9 +75,14 @@ decisions:
     choice: inpatient 9201, outpatient and carrier 9202; types inpatient/outpatient/professional claim
     why: CDM 5.4 needs a standard Visit concept; DE-SynPUF has no place of service.
   - id: CV-3
-    topic: segment 2 and missing dates
-    choice: segment 2 inherits segment 1 dates; claims still without a from date are skipped
-    why: ETL-CMS skips claims without a from date; inheriting keeps the continuation rows' codes.
+    topic: claim segments and claims without a from date
+    choice: >-
+      a claim is one visit: every segment carries the claim's dates, provider number and attending NPI (the first
+      non-empty value in segment order); claims still without a from date are skipped
+    why: >-
+      ETL-CMS skips rows without a from date; taking the claim's values keeps the codes of continuation rows and
+      gives each claim exactly one visit (Sample 1: 48 inpatient and 7,655 outpatient claims name another provider
+      number on segment 2, which made a second visit for one claim in spec 1.0.0).
 
 quality_checks:
   - visit_occurrence_id unique; start <= end; visits per claim type and the number of rolled-up claims reported

@@ -152,22 +152,26 @@ def enrollment(bene: DataFrame) -> DataFrame:
 # --- claims and visits -------------------------------------------------------------------------------------------
 
 def claim_rows(silver: dict[str, DataFrame]) -> DataFrame:
-    """Every claim row with its claim type and the fields visits need; segment 2 takes segment 1's dates, institution
-    and attending NPI when it has none (CV-3), so all segments of a claim share one visit key.
-    Column `included`: the claim has a from date afterwards."""
+    """Every claim row with its claim type and the fields visits need. A claim is one visit (CV-3, revised in spec
+    1.1.0): every segment carries the claim's dates, institution and attending NPI, i.e. the first non-empty value in
+    segment order, so all segments of a claim share one visit key even when a later segment names another provider
+    number. Column `included`: the claim has a from date afterwards."""
+    whole = Window.partitionBy("clm_id").orderBy("segment").rowsBetween(Window.unboundedPreceding,
+                                                                         Window.unboundedFollowing)
+
+    def claim_value(column: Column) -> Column:
+        return F.first(column, ignorenulls=True).over(whole)
+
     facility = []
     for claim_type in ("inpatient", "outpatient"):
         df = silver[CLAIM_TABLES[claim_type][0]]
-        first = Window.partitionBy("clm_id").orderBy("segment")
         facility.append(df.select(
             F.lit(claim_type).alias("claim_type"), "desynpuf_id", "clm_id", "segment",
-            F.coalesce("clm_from_dt", F.first("clm_from_dt", ignorenulls=True).over(first)).alias("clm_from_dt"),
-            F.coalesce("clm_thru_dt", F.first("clm_thru_dt", ignorenulls=True).over(first)).alias("clm_thru_dt"),
+            claim_value(F.col("clm_from_dt")).alias("clm_from_dt"),
+            claim_value(F.col("clm_thru_dt")).alias("clm_thru_dt"),
             F.col("clm_from_dt").isNull().alias("_date_inherited"),
-            F.coalesce(text("prvdr_num"), F.first(text("prvdr_num"), ignorenulls=True).over(first)).alias(
-                "institution"),
-            F.coalesce(text("at_physn_npi"), F.first(text("at_physn_npi"), ignorenulls=True).over(first)).alias(
-                "npi")))
+            claim_value(text("prvdr_num")).alias("institution"),
+            claim_value(text("at_physn_npi")).alias("npi")))
     carrier = [silver[t].select(
         F.lit("carrier").alias("claim_type"), "desynpuf_id", "clm_id", F.lit(1).cast("smallint").alias("segment"),
         "clm_from_dt", "clm_thru_dt", F.lit(False).alias("_date_inherited"), text("tax_num_1").alias("institution"),
@@ -175,6 +179,14 @@ def claim_rows(silver: dict[str, DataFrame]) -> DataFrame:
     rows = reduce(DataFrame.unionByName, facility + carrier)
     rows = rows.withColumn("_date_inherited", F.col("_date_inherited") & F.col("clm_from_dt").isNotNull())
     return rows.withColumn("included", F.col("clm_from_dt").isNotNull())
+
+
+def segment_conflicts(silver: dict[str, DataFrame]) -> dict[str, int]:
+    """Facility claims whose segments name more than one provider number (CV-3: the claim's first value is used for
+    every segment; reported)."""
+    return {claim_type: silver[CLAIM_TABLES[claim_type][0]].groupBy("clm_id").agg(
+        F.countDistinct(text("prvdr_num")).alias("_n")).where("_n > 1").count()
+        for claim_type in ("inpatient", "outpatient")}
 
 
 def own_key() -> Column:
@@ -261,9 +273,10 @@ def claim_codes(silver: dict[str, DataFrame], claims_v: DataFrame) -> DataFrame:
                 F.col("status")], F.lit(9)))
     best = Window.partitionBy("claim_type", "clm_id", "kind", "code").orderBy(rank, "field")
     codes = codes.withColumn("_rn", F.row_number().over(best)).where("_rn = 1").drop("_rn", "field")
-    heads = (claims_v.select("claim_type", "clm_id", "person_id", "visit_occurrence_id", "provider_id",
-                             F.col("clm_from_dt").alias("start_date"), F.col("clm_thru_dt").alias("end_date"))
-             .dropDuplicates(["claim_type", "clm_id"]))
+    first = Window.partitionBy("claim_type", "clm_id").orderBy("segment")
+    heads = (claims_v.withColumn("_rn", F.row_number().over(first)).where("_rn = 1")
+             .select("claim_type", "clm_id", "person_id", "visit_occurrence_id", "provider_id",
+                     F.col("clm_from_dt").alias("start_date"), F.col("clm_thru_dt").alias("end_date")))
     return codes.join(heads, ["claim_type", "clm_id"], "inner")
 
 

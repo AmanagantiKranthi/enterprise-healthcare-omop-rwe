@@ -81,3 +81,20 @@ sources:
       rows_drug_era:
         value: null
         basis: "no independent count; every era is recomputed in SQL (drug_era_rows_differ)"
+
+  # Claims CDM (ADR-007), read by src/omop_lakehouse/quality/reconcile_cms.py: the claims ETL restated in PostgreSQL
+  # SQL from the specs on the staging schema src_cms (Week 2, COPY-loaded landing files) and the vocabulary tables;
+  # only the key maps are shared (CK-1). Every `<table>_rows_differ` check (16 CDM tables) expects 0.
+  cms_desynpuf_sample1:
+    cdm_schema: cdm_synpuf
+    staging_schema: src_cms
+    vocab_schema: vocab
+    expected:
+      staging_rows:
+        value: 11494963
+        basis: "sum of the Week 1 row counts of the 8 Sample 1 files (docs/evidence/source_row_counts.md)"
+      rows_person:
+        value: 116352
+        basis: >-
+          Week 1 row count of the 2008 beneficiary file; the 2009 and 2010 files add no person (Week 6 build gate
+          persons = distinct DESYNPUF_ID of the three files, docs/evidence/omop_cdm_synpuf.md)

@@ -36,7 +36,8 @@ DATA = {
          "clm_thru_dt": date(2009, 3, 5),
          "prvdr_num": "P1", "at_physn_npi": "N1", "admtng_icd9_dgns_cd": "25000", "icd9_dgns_cd_1": "4019",
          "icd9_dgns_cd_2": "25000", "icd9_prcdr_cd_1": "3893", "icd9_prcdr_cd_2": "4280"},
-        {"desynpuf_id": A, "clm_id": 100, "segment": 2, "icd9_dgns_cd_1": "V5869"}],   # dates from segment 1
+        {"desynpuf_id": A, "clm_id": 100, "segment": 2, "prvdr_num": "P9",              # dates from segment 1;
+         "icd9_dgns_cd_1": "V5869"}],                                                 # P9: still one visit (CV-3)
     "outpatient_claims": [
         {"desynpuf_id": A, "clm_id": 200, "segment": 1, "clm_from_dt": date(2009, 3, 2),
          "clm_thru_dt": date(2009, 3, 2),
@@ -125,6 +126,9 @@ def test_claims_build(spark, repo):
     m = result["metrics"]
     assert m["persons_changing_between_years"] == 1
     assert m["claims"]["inpatient"]["dates_inherited"] == 1 and m["claims"]["outpatient"]["included"] == 2
+    assert m["claims"]["inpatient"]["segment_provider_conflicts"] == 1
+    assert m["claims"]["inpatient"]["own_keys"] == 1                          # segment 2 (P9) has no visit of its own
+    assert {r["care_site_source_value"] for r in out["care_site"].collect()} == {"P1", "P2"}
 
     persons = {r["person_source_value"]: r for r in out["person"].collect()}
     assert persons[A]["race_concept_id"] == 8516 and persons[A]["ethnicity_concept_id"] == 38003564   # latest year
