@@ -1,0 +1,98 @@
+# Source-to-target mapping (STM): CMS DE-SynPUF Sample 1 -> OMOP CDM 5.4 MEASUREMENT (ADR-007)
+# Validated by scripts/validate_mapping_specs.py against the DDL, the staging schema src_cms and the vocabulary.
+spec: measurement
+source: cms_desynpuf_sample1
+status: reviewed
+version: 1.0.0
+review:
+  reviewed_by: project owner (delegated)
+  reviewed_on: "2026-12-04"
+  approved_decisions: [CE-1, CE-2, CE-3, CV-3]
+  basis: "ADR-007; profiling of Sample 1 2026-12-04"
+target: {cdm_version: "5.4", schema: cdm_synpuf, table: measurement}
+domain: Measurement
+grain: one row per claim code (derived.claim_codes) whose standard target is in the Measurement domain
+source_tables:
+  inpatient_claims: [desynpuf_id, clm_id, segment, clm_from_dt, clm_thru_dt, prvdr_num, at_physn_npi, admtng_icd9_dgns_cd, icd9_dgns_cd_1, icd9_dgns_cd_2, icd9_dgns_cd_3, icd9_dgns_cd_4, icd9_dgns_cd_5, icd9_dgns_cd_6, icd9_dgns_cd_7, icd9_dgns_cd_8, icd9_dgns_cd_9, icd9_dgns_cd_10, icd9_prcdr_cd_1, icd9_prcdr_cd_2, icd9_prcdr_cd_3, icd9_prcdr_cd_4, icd9_prcdr_cd_5, icd9_prcdr_cd_6, hcpcs_cd_1, hcpcs_cd_2, hcpcs_cd_3, hcpcs_cd_4, hcpcs_cd_5, hcpcs_cd_6, hcpcs_cd_7, hcpcs_cd_8, hcpcs_cd_9, hcpcs_cd_10, hcpcs_cd_11, hcpcs_cd_12, hcpcs_cd_13, hcpcs_cd_14, hcpcs_cd_15, hcpcs_cd_16, hcpcs_cd_17, hcpcs_cd_18, hcpcs_cd_19, hcpcs_cd_20, hcpcs_cd_21, hcpcs_cd_22, hcpcs_cd_23, hcpcs_cd_24, hcpcs_cd_25, hcpcs_cd_26, hcpcs_cd_27, hcpcs_cd_28, hcpcs_cd_29, hcpcs_cd_30, hcpcs_cd_31, hcpcs_cd_32, hcpcs_cd_33, hcpcs_cd_34, hcpcs_cd_35, hcpcs_cd_36, hcpcs_cd_37, hcpcs_cd_38, hcpcs_cd_39, hcpcs_cd_40, hcpcs_cd_41, hcpcs_cd_42, hcpcs_cd_43, hcpcs_cd_44, hcpcs_cd_45]
+  outpatient_claims: [desynpuf_id, clm_id, segment, clm_from_dt, clm_thru_dt, prvdr_num, at_physn_npi, admtng_icd9_dgns_cd, icd9_dgns_cd_1, icd9_dgns_cd_2, icd9_dgns_cd_3, icd9_dgns_cd_4, icd9_dgns_cd_5, icd9_dgns_cd_6, icd9_dgns_cd_7, icd9_dgns_cd_8, icd9_dgns_cd_9, icd9_dgns_cd_10, icd9_prcdr_cd_1, icd9_prcdr_cd_2, icd9_prcdr_cd_3, icd9_prcdr_cd_4, icd9_prcdr_cd_5, icd9_prcdr_cd_6, hcpcs_cd_1, hcpcs_cd_2, hcpcs_cd_3, hcpcs_cd_4, hcpcs_cd_5, hcpcs_cd_6, hcpcs_cd_7, hcpcs_cd_8, hcpcs_cd_9, hcpcs_cd_10, hcpcs_cd_11, hcpcs_cd_12, hcpcs_cd_13, hcpcs_cd_14, hcpcs_cd_15, hcpcs_cd_16, hcpcs_cd_17, hcpcs_cd_18, hcpcs_cd_19, hcpcs_cd_20, hcpcs_cd_21, hcpcs_cd_22, hcpcs_cd_23, hcpcs_cd_24, hcpcs_cd_25, hcpcs_cd_26, hcpcs_cd_27, hcpcs_cd_28, hcpcs_cd_29, hcpcs_cd_30, hcpcs_cd_31, hcpcs_cd_32, hcpcs_cd_33, hcpcs_cd_34, hcpcs_cd_35, hcpcs_cd_36, hcpcs_cd_37, hcpcs_cd_38, hcpcs_cd_39, hcpcs_cd_40, hcpcs_cd_41, hcpcs_cd_42, hcpcs_cd_43, hcpcs_cd_44, hcpcs_cd_45]
+  carrier_claims_a: [desynpuf_id, clm_id, clm_from_dt, clm_thru_dt, tax_num_1, prf_physn_npi_1, icd9_dgns_cd_1, icd9_dgns_cd_2, icd9_dgns_cd_3, icd9_dgns_cd_4, icd9_dgns_cd_5, icd9_dgns_cd_6, icd9_dgns_cd_7, icd9_dgns_cd_8, line_icd9_dgns_cd_1, line_icd9_dgns_cd_2, line_icd9_dgns_cd_3, line_icd9_dgns_cd_4, line_icd9_dgns_cd_5, line_icd9_dgns_cd_6, line_icd9_dgns_cd_7, line_icd9_dgns_cd_8, line_icd9_dgns_cd_9, line_icd9_dgns_cd_10, line_icd9_dgns_cd_11, line_icd9_dgns_cd_12, line_icd9_dgns_cd_13, hcpcs_cd_1, hcpcs_cd_2, hcpcs_cd_3, hcpcs_cd_4, hcpcs_cd_5, hcpcs_cd_6, hcpcs_cd_7, hcpcs_cd_8, hcpcs_cd_9, hcpcs_cd_10, hcpcs_cd_11, hcpcs_cd_12, hcpcs_cd_13]
+  carrier_claims_b: [desynpuf_id, clm_id, clm_from_dt, clm_thru_dt, tax_num_1, prf_physn_npi_1, icd9_dgns_cd_1, icd9_dgns_cd_2, icd9_dgns_cd_3, icd9_dgns_cd_4, icd9_dgns_cd_5, icd9_dgns_cd_6, icd9_dgns_cd_7, icd9_dgns_cd_8, line_icd9_dgns_cd_1, line_icd9_dgns_cd_2, line_icd9_dgns_cd_3, line_icd9_dgns_cd_4, line_icd9_dgns_cd_5, line_icd9_dgns_cd_6, line_icd9_dgns_cd_7, line_icd9_dgns_cd_8, line_icd9_dgns_cd_9, line_icd9_dgns_cd_10, line_icd9_dgns_cd_11, line_icd9_dgns_cd_12, line_icd9_dgns_cd_13, hcpcs_cd_1, hcpcs_cd_2, hcpcs_cd_3, hcpcs_cd_4, hcpcs_cd_5, hcpcs_cd_6, hcpcs_cd_7, hcpcs_cd_8, hcpcs_cd_9, hcpcs_cd_10, hcpcs_cd_11, hcpcs_cd_12, hcpcs_cd_13]
+references:
+  - "OHDSI/ETL-CMS RabbitInAHat/CDMv5_CMS_MDCR_ETL.docx @ 30dc50907993d65e376609ceb692a3e12921d88a"
+  - "OHDSI/ETL-CMS python_etl/CMS_SynPuf_ETL_CDM_v5.py @ 30dc50907993d65e376609ceb692a3e12921d88a"
+profiling: >-
+  2026-12-04 (Sample 1): ICD-9-CM diagnosis occurrences 22,111,034 (99.95% with a target); ICD-9 procedure fields 96,379; HCPCS fields 12,620,265 (13.1% HCPCS Level II, 86.9% CPT-4 pattern); NDC 5,552,421 (99.56% with a target). Target domains of the claim codes: Condition, Observation, Procedure, Measurement, Drug, Device, Episode, Provider.
+
+fields:
+  measurement_id: {rule: "1..n ORDER BY person_id, visit_occurrence_id, measurement_source_value, measurement_concept_id (decision CK-1)"}
+  person_id: {rule: keymap person on desynpuf_id, from: [inpatient_claims.desynpuf_id, outpatient_claims.desynpuf_id, carrier_claims_a.desynpuf_id, carrier_claims_b.desynpuf_id]}
+  measurement_concept_id: {rule: standard_target (0 when none), from: [inpatient_claims.icd9_dgns_cd_1, inpatient_claims.icd9_prcdr_cd_1, inpatient_claims.hcpcs_cd_1, outpatient_claims.icd9_dgns_cd_1, outpatient_claims.hcpcs_cd_1, carrier_claims_a.hcpcs_cd_1, carrier_claims_a.line_icd9_dgns_cd_1, carrier_claims_b.hcpcs_cd_1]}
+  measurement_date: {rule: claim from date, from: [inpatient_claims.clm_from_dt, outpatient_claims.clm_from_dt, carrier_claims_a.clm_from_dt, carrier_claims_b.clm_from_dt]}
+  measurement_datetime: {rule: "CAST(measurement_date AS timestamp)", from: [inpatient_claims.clm_from_dt, outpatient_claims.clm_from_dt, carrier_claims_a.clm_from_dt, carrier_claims_b.clm_from_dt]}
+  measurement_time: {rule: "NULL"}
+  measurement_type_concept_id: {rule: "lookup type_by_source on claim type and level: diagnosis and ICD-9 procedure fields are claim header fields, HCPCS fields and carrier line diagnoses are detail fields (decision CE-3)"}
+  operator_concept_id: {rule: "NULL"}
+  value_as_number: {rule: "NULL (claims hold no results)"}
+  value_as_concept_id: {rule: "NULL"}
+  unit_concept_id: {rule: "NULL"}
+  range_low: {rule: "NULL"}
+  range_high: {rule: "NULL"}
+  unit_source_value: {rule: "NULL"}
+  unit_source_concept_id: {rule: "NULL"}
+  value_source_value: {rule: "NULL"}
+  measurement_event_id: {rule: "NULL"}
+  meas_event_field_concept_id: {rule: "NULL"}
+  provider_id: {rule: keymap provider on the claim's attending or first performing NPI, from: [inpatient_claims.at_physn_npi, outpatient_claims.at_physn_npi, carrier_claims_a.prf_physn_npi_1, carrier_claims_b.prf_physn_npi_1]}
+  visit_occurrence_id: {rule: event_visit}
+  visit_detail_id: {rule: "NULL"}
+  measurement_source_value: {rule: the code as recorded (trimmed), from: [inpatient_claims.icd9_dgns_cd_1, inpatient_claims.icd9_prcdr_cd_1, inpatient_claims.hcpcs_cd_1, outpatient_claims.icd9_dgns_cd_1, outpatient_claims.hcpcs_cd_1, carrier_claims_a.hcpcs_cd_1, carrier_claims_a.line_icd9_dgns_cd_1, carrier_claims_b.hcpcs_cd_1]}
+  measurement_source_concept_id: {rule: source_concept (0 when none)}
+
+derived:
+  claim_codes: >-
+    Every non-empty code of every code field of an included claim (decision CV-3), one row per (claim, field
+    group, code) after removing repeats within the claim (decision CE-2). Field groups: diagnosis (admitting,
+    icd9_dgns_cd_*, carrier line_icd9_dgns_cd_*), procedure (icd9_prcdr_cd_*), HCPCS (hcpcs_cd_*).
+  source_concept: >-
+    Diagnosis fields: ICD9CM concept whose code without the dot equals the trimmed code. Procedure fields: ICD9Proc
+    the same way, else ICD9CM (DE-SynPUF places diagnosis codes in procedure fields: 46,009 inpatient occurrences).
+    HCPCS fields: HCPCS concept with the same code (CPT-4 is not loaded: such codes get source concept 0).
+    No match -> 0.
+  standard_target: every valid 'Maps to' target of the source concept; none -> 0 (decision CE-1)
+  domain_routing: >-
+    The target's domain decides the CDM table; a code without a target stays in its field group's home domain
+    (diagnosis -> Condition, procedure and HCPCS -> Procedure). Domains without a table in this ETL are counted
+    and not written.
+  event_visit: the visit of the claim after the inpatient roll-up (visit_occurrence derived.visit_key)
+
+concepts:
+  type_by_source:
+    inpatient_header: {concept_id: 32855, domain: Type Concept, name_hint: Inpatient claim header}
+    inpatient_detail: {concept_id: 32854, domain: Type Concept, name_hint: Inpatient claim detail}
+    outpatient_header: {concept_id: 32861, domain: Type Concept, name_hint: Outpatient claim header}
+    outpatient_detail: {concept_id: 32860, domain: Type Concept, name_hint: Outpatient claim detail}
+    carrier_header: {concept_id: 32873, domain: Type Concept, name_hint: Professional claim header}
+    carrier_detail: {concept_id: 32872, domain: Type Concept, name_hint: Professional claim detail}
+
+decisions:
+  - id: CE-1
+    topic: events and domain routing
+    choice: every code to its source concept, every valid 'Maps to' target, table by the target's domain (ADR-007)
+    why: Same pattern as the MIMIC events (Week 4 D6, D7) and ETL-CMS domain_destination_file_list.
+  - id: CE-2
+    topic: the same code twice in one claim
+    choice: one event per (claim, field group, code)
+    why: ETL-CMS writes a carrier header code and the same line code twice; a claim states a code once.
+  - id: CE-3
+    topic: type concepts
+    choice: claim type and header/detail level, CDM 5.4 Type Concept vocabulary
+    why: The ETL-CMS type concepts (e.g. 45756835) were replaced in 2020.
+  - id: CV-3
+    topic: claims without a from date
+    choice: segment 2 takes segment 1's dates; claims still without a from date are skipped
+    why: ETL-CMS skips them; inheriting the dates keeps the codes of continuation rows.
+
+quality_checks:
+  - every row inside an observation period of its person; every visit_occurrence_id exists
+  - rows routed into Measurement = rows written (no row lost when IDs are joined back)
+  - share of concept_id 0 and of source_concept_id 0 against the DataQualityDashboard thresholds (reported)

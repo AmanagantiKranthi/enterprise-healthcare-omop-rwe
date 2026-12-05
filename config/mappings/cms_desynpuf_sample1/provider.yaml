@@ -1,0 +1,46 @@
+# Source-to-target mapping (STM): CMS DE-SynPUF Sample 1 -> OMOP CDM 5.4 PROVIDER (ADR-007)
+# Validated by scripts/validate_mapping_specs.py against the DDL, the staging schema src_cms and the vocabulary.
+spec: provider
+source: cms_desynpuf_sample1
+status: reviewed
+version: 1.0.0
+review:
+  reviewed_by: project owner (delegated)
+  reviewed_on: "2026-12-04"
+  approved_decisions: [CK-1, CS-1]
+  basis: "ADR-007; profiling of Sample 1 2026-12-04"
+target: {cdm_version: "5.4", schema: cdm_synpuf, table: provider}
+grain: one row per distinct NPI on the included claims (attending, operating, other, performing)
+source_tables:
+  inpatient_claims: [at_physn_npi, op_physn_npi, ot_physn_npi]
+  outpatient_claims: [at_physn_npi, op_physn_npi, ot_physn_npi]
+  carrier_claims_a: [prf_physn_npi_1, prf_physn_npi_2, prf_physn_npi_3, prf_physn_npi_4, prf_physn_npi_5, prf_physn_npi_6, prf_physn_npi_7, prf_physn_npi_8, prf_physn_npi_9, prf_physn_npi_10, prf_physn_npi_11, prf_physn_npi_12, prf_physn_npi_13]
+  carrier_claims_b: [prf_physn_npi_1, prf_physn_npi_2, prf_physn_npi_3, prf_physn_npi_4, prf_physn_npi_5, prf_physn_npi_6, prf_physn_npi_7, prf_physn_npi_8, prf_physn_npi_9, prf_physn_npi_10, prf_physn_npi_11, prf_physn_npi_12, prf_physn_npi_13]
+references:
+  - "OHDSI/ETL-CMS RabbitInAHat/CDMv5_CMS_MDCR_ETL.docx @ 30dc50907993d65e376609ceb692a3e12921d88a"
+  - "OHDSI/ETL-CMS python_etl/CMS_SynPuf_ETL_CDM_v5.py @ 30dc50907993d65e376609ceb692a3e12921d88a"
+profiling: "2026-12-04: NPIs are synthetic 10-digit numbers"
+
+fields:
+  provider_id: {rule: keymap provider on the NPI (decision CK-1), from: [inpatient_claims.at_physn_npi, carrier_claims_a.prf_physn_npi_1]}
+  provider_name: {rule: "NULL"}
+  npi: {rule: the NPI as recorded (trimmed), from: [inpatient_claims.at_physn_npi, outpatient_claims.op_physn_npi, carrier_claims_a.prf_physn_npi_1]}
+  dea: {rule: "NULL"}
+  specialty_concept_id: {rule: "NULL (specialty not in DE-SynPUF)"}
+  care_site_id: {rule: "NULL (an NPI appears at several institutions)"}
+  year_of_birth: {rule: "NULL"}
+  gender_concept_id: {rule: "NULL"}
+  provider_source_value: {rule: the NPI, from: [inpatient_claims.at_physn_npi, carrier_claims_a.prf_physn_npi_1]}
+  specialty_source_value: {rule: "NULL"}
+  specialty_source_concept_id: {rule: "NULL"}
+  gender_source_value: {rule: "NULL"}
+  gender_source_concept_id: {rule: "NULL"}
+
+decisions:
+  - id: CS-1
+    topic: providers
+    choice: one provider per NPI from every NPI field of the included claims
+    why: ETL-CMS get_Provider; event and visit provider_id reference it.
+
+quality_checks:
+  - provider_id unique, npi unique; every provider_id of visits and events exists in provider

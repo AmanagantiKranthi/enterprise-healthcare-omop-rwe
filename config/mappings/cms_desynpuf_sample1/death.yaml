@@ -1,0 +1,40 @@
+# Source-to-target mapping (STM): CMS DE-SynPUF Sample 1 -> OMOP CDM 5.4 DEATH (ADR-007)
+# Validated by scripts/validate_mapping_specs.py against the DDL, the staging schema src_cms and the vocabulary.
+spec: death
+source: cms_desynpuf_sample1
+status: reviewed
+version: 1.0.0
+review:
+  reviewed_by: project owner (delegated)
+  reviewed_on: "2026-12-04"
+  approved_decisions: [CDE-1]
+  basis: "ADR-007; profiling of Sample 1 2026-12-04"
+target: {cdm_version: "5.4", schema: cdm_synpuf, table: death}
+grain: one row per person with a death date in any beneficiary year
+source_tables:
+  beneficiary_summary_2008: [desynpuf_id, bene_death_dt]
+  beneficiary_summary_2009: [desynpuf_id, bene_death_dt]
+  beneficiary_summary_2010: [desynpuf_id, bene_death_dt]
+references:
+  - "OHDSI/ETL-CMS RabbitInAHat/CDMv5_CMS_MDCR_ETL.docx @ 30dc50907993d65e376609ceb692a3e12921d88a"
+profiling: "2026-12-04: death dates on 1,814 (2008), 1,784 (2009), 1,863 (2010) rows; always in the file's year"
+
+fields:
+  person_id: {rule: keymap person on desynpuf_id, from: [beneficiary_summary_2010.desynpuf_id]}
+  death_date: {rule: bene_death_dt of the latest beneficiary year that has one (decision CDE-1), from: [beneficiary_summary_2008.bene_death_dt, beneficiary_summary_2009.bene_death_dt, beneficiary_summary_2010.bene_death_dt]}
+  death_datetime: {rule: "CAST(death_date AS timestamp)", from: [beneficiary_summary_2010.bene_death_dt]}
+  death_type_concept_id:
+    rule: constant (decision CDE-1)
+    concept: {concept_id: 32813, domain: Type Concept, name_hint: Claim enrolment record}
+  cause_concept_id: {rule: "NULL (cause not in DE-SynPUF)"}
+  cause_source_value: {rule: "NULL"}
+  cause_source_concept_id: {rule: "NULL"}
+
+decisions:
+  - id: CDE-1
+    topic: death
+    choice: the death date of the latest year that has one; type claim enrolment record
+    why: The beneficiary file is the Medicare enrollment record; one death per person.
+
+quality_checks:
+  - person_id unique; death_date not before birth; events after death counted (DataQualityDashboard)

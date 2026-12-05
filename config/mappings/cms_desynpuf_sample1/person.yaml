@@ -1,0 +1,111 @@
+# Source-to-target mapping (STM): CMS DE-SynPUF Sample 1 -> OMOP CDM 5.4 PERSON (ADR-007)
+# Validated by scripts/validate_mapping_specs.py against the DDL, the staging schema src_cms and the vocabulary.
+spec: person
+source: cms_desynpuf_sample1
+status: reviewed                    # draft -> reviewed -> implemented -> tested
+version: 1.0.0
+review:
+  reviewed_by: project owner (delegated)
+  reviewed_on: "2026-12-04"
+  approved_decisions: [CK-1, CP-1, CP-2, CP-3]
+  basis: "ADR-007; profiling of Sample 1 2026-12-04 (keys, attribute changes between years)"
+target: {cdm_version: "5.4", schema: cdm_synpuf, table: person}
+grain: one row per distinct desynpuf_id over beneficiary_summary_2008, _2009 and _2010
+source_tables:
+  beneficiary_summary_2008: [desynpuf_id, bene_birth_dt, bene_sex_ident_cd, bene_race_cd, sp_state_code, bene_county_cd]
+  beneficiary_summary_2009: [desynpuf_id, bene_birth_dt, bene_sex_ident_cd, bene_race_cd, sp_state_code, bene_county_cd]
+  beneficiary_summary_2010: [desynpuf_id, bene_birth_dt, bene_sex_ident_cd, bene_race_cd, sp_state_code, bene_county_cd]
+references:
+  - "OHDSI/ETL-CMS RabbitInAHat/CDMv5_CMS_MDCR_ETL.docx (table person) @ 30dc50907993d65e376609ceb692a3e12921d88a"
+  - "OHDSI/ETL-CMS python_etl/CMS_SynPuf_ETL_CDM_v5.py write_person_record @ 30dc50907993d65e376609ceb692a3e12921d88a"
+profiling: >-
+  2026-12-04 (DuckDB on the Sample 1 CSV files): 116,352 persons in 2008 (all persons of the sample), 114,538 in
+  2009, 112,754 in 2010; desynpuf_id unique per file; sex codes {1, 2}; race codes {1, 2, 3, 5}; birth dates
+  1909-01-01 .. 1983-12-01; birth date, sex, race, state and county identical in every year of a person; the death
+  date appears in the year of death (3,647 persons die in 2009 or 2010).
+
+fields:
+  person_id:
+    from: [beneficiary_summary_2008.desynpuf_id, beneficiary_summary_2009.desynpuf_id, beneficiary_summary_2010.desynpuf_id]
+    rule: keymap person on desynpuf_id (decision CK-1)
+  gender_concept_id:
+    from: [beneficiary_summary_2010.bene_sex_ident_cd]
+    rule: lookup gender on latest_year.bene_sex_ident_cd; unmapped -> 0
+  year_of_birth: {rule: "YEAR(latest_year.bene_birth_dt)", from: [beneficiary_summary_2010.bene_birth_dt]}
+  month_of_birth: {rule: "MONTH(latest_year.bene_birth_dt)", from: [beneficiary_summary_2010.bene_birth_dt]}
+  day_of_birth:
+    rule: "DAY(latest_year.bene_birth_dt)"
+    from: [beneficiary_summary_2010.bene_birth_dt]
+    note: "DE-SynPUF birth dates fall on the first of the month (decision CP-3)"
+  birth_datetime: {rule: "CAST(latest_year.bene_birth_dt AS timestamp)", from: [beneficiary_summary_2010.bene_birth_dt]}
+  race_concept_id:
+    from: [beneficiary_summary_2010.bene_race_cd]
+    rule: lookup race on latest_year.bene_race_cd; unmapped -> 0
+  ethnicity_concept_id:
+    from: [beneficiary_summary_2010.bene_race_cd]
+    rule: lookup ethnicity on latest_year.bene_race_cd; unmapped -> 0
+  location_id:
+    from: [beneficiary_summary_2010.sp_state_code, beneficiary_summary_2010.bene_county_cd]
+    rule: keymap location on latest_year state and county (= location.location_id)
+  provider_id: {rule: "NULL"}
+  care_site_id: {rule: "NULL"}
+  person_source_value: {rule: desynpuf_id, from: [beneficiary_summary_2010.desynpuf_id]}
+  gender_source_value: {rule: "CAST(latest_year.bene_sex_ident_cd AS string)", from: [beneficiary_summary_2010.bene_sex_ident_cd]}
+  gender_source_concept_id: {rule: "0 (no source vocabulary for CMS sex codes)"}
+  race_source_value: {rule: "CAST(latest_year.bene_race_cd AS string)", from: [beneficiary_summary_2010.bene_race_cd]}
+  race_source_concept_id: {rule: "0"}
+  ethnicity_source_value: {rule: "CAST(latest_year.bene_race_cd AS string)", from: [beneficiary_summary_2010.bene_race_cd]}
+  ethnicity_source_concept_id: {rule: "0"}
+
+derived:
+  latest_year: >-
+    The person's row in the latest beneficiary file that holds the person (2010, else 2009, else 2008; decision
+    CP-1). Lineage above names the 2010 file; the same fields of 2009 and 2008 are used when 2010 has no row.
+
+lookups:
+  gender:
+    source: beneficiary_summary_2010.bene_sex_ident_cd
+    match: equals
+    values:
+      - {source_value: "1", concept_id: 8507, domain: Gender}
+      - {source_value: "2", concept_id: 8532, domain: Gender}
+  race:
+    source: beneficiary_summary_2010.bene_race_cd
+    match: equals
+    values:
+      - {source_value: "1", concept_id: 8527, domain: Race}
+      - {source_value: "2", concept_id: 8516, domain: Race}
+    unmapped_to_zero: ["3", "5"]
+    note: "3 = other, 5 = Hispanic (an ethnicity, not a race; decision CP-2)"
+  ethnicity:
+    source: beneficiary_summary_2010.bene_race_cd
+    match: equals
+    values:
+      - {source_value: "5", concept_id: 38003563, domain: Ethnicity}
+      - {source_value: "1", concept_id: 38003564, domain: Ethnicity}
+      - {source_value: "2", concept_id: 38003564, domain: Ethnicity}
+    unmapped_to_zero: ["3"]
+
+decisions:
+  - id: CK-1
+    topic: person_id
+    choice: integer key from the persistent person key map on desynpuf_id (ADR-007)
+    why: desynpuf_id is a 16-character hexadecimal text; OMOP person_id is an integer and must stay stable.
+  - id: CP-1
+    topic: attributes that change between years
+    choice: the latest beneficiary year that holds the person
+    why: ETL-CMS LatestYearData. In Sample 1 no attribute changes between years (2026-12-04); a later delivery that
+      changes one is handled by this rule and counted in the evidence.
+  - id: CP-2
+    topic: race and ethnicity from one CMS race code
+    choice: ETL document mapping (1 White, 2 Black; 5 Hispanic ethnicity; 1 and 2 Not Hispanic; 3 unknown)
+    why: The CMS race code holds one category per person and Hispanic is one of them.
+  - id: CP-3
+    topic: day of birth
+    choice: kept as recorded (always the first of the month in DE-SynPUF)
+    why: The ETL document notes the day is set to 01; it is not a real day of birth and must not be read as one.
+
+quality_checks:
+  - person_id unique and not NULL; rows = distinct desynpuf_id over the three beneficiary files (116,352)
+  - gender_concept_id in (8507, 8532, 0); race and ethnicity mapping counts per source value
+  - number of persons whose birth date, sex or race change between years (reported; 0 in Sample 1 profiling)

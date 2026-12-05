@@ -20,7 +20,7 @@ Synthetic data (CMS public use file), not real patients. Nothing under `data/` i
 | --- | --- |
 | Landing files with SHA-256 manifest and Week 1 row counts (`scripts/fetch_sources.py`, `scripts/validate_sources.py`) | `docs/evidence/source_row_counts.md` (sections `cms_desynpuf_sample1`, `etl_cms_de0`) |
 | Spark image | `docs/evidence/spark_smoke_test.md` |
-| Memory for Sample 1 | Stop WebAPI and ATLAS first (`docker compose -f docker/compose.yaml --profile atlas stop`); run Spark with `-e SPARK_DRIVER_MEMORY=4g -e SPARK_SHUFFLE_PARTITIONS=64 -e SPARK_MASTER=local[4]` (`sample1` below). The carrier files have 142 columns and 2.37 million rows each. The heap must stay well below the container's 6g limit: with 5g the JVM was killed on `carrier_claims_a` (2026-12-04, "Connection refused" for the tables after it); 4g with 64 shuffle partitions passed a synthetic table of the same size (2.4 million rows × 142 columns) in under 3 minutes on 2 cores |
+| Memory for Sample 1 | Stop WebAPI and ATLAS first (`docker compose -f docker/compose.yaml --profile atlas stop ohdsi-atlas ohdsi-webapi`; without service names `stop` also stops `omop-postgres`); run Spark with `-e SPARK_DRIVER_MEMORY=4g -e SPARK_SHUFFLE_PARTITIONS=64 -e SPARK_MASTER=local[4]` (`sample1` below). The carrier files have 142 columns and 2.37 million rows each. The heap must stay well below the container's 6g limit: with 5g the JVM was killed on `carrier_claims_a` (2026-12-04, "Connection refused" for the tables after it); 4g with 64 shuffle partitions passed a synthetic table of the same size (2.4 million rows × 142 columns) in under 3 minutes on 2 cores |
 
 ## Run order
 
@@ -30,6 +30,14 @@ Synthetic data (CMS public use file), not real patients. Nothing under `data/` i
 | 2 | Silver, fixture | `spark python3.11 -m omop_lakehouse.silver.build --source etl_cms_de0` | `silver_etl_cms_de0.md` | silver + quarantine = bronze; quarantine ≤ 1% |
 | 3 | Bronze, Sample 1 | `sample1 python3.11 -m omop_lakehouse.ingestion.bronze --source cms_desynpuf_sample1` | `bronze_cms_desynpuf_sample1.md` | 8/8 zips: zip SHA-256 = manifest, one CSV per zip (CRC-32 checked on extraction), rows = Week 1 counts |
 | 4 | Silver, Sample 1 | `sample1 python3.11 -m omop_lakehouse.silver.build --source cms_desynpuf_sample1` | `silver_cms_desynpuf_sample1.md` | as step 2 |
+| 5 | Mapping specs (when a spec changes) | `.\.venv\Scripts\python.exe scripts\validate_mapping_specs.py --source cms_desynpuf_sample1` | `mapping_specs_cms_desynpuf_sample1.md` | gates 1–4 PASS for the 16 specs (DDL, staging `src_cms`, vocabulary) |
+| 6 | CDM build, fixture | `spark python3.11 -m omop_lakehouse.omop.claims_build --source etl_cms_de0 --schema cdm_synpuf_de0 --skip-database` | `omop_cdm_synpuf_de0.md` | every gate 0; Parquet only |
+| 7 | Golden test | `spark python3.11 -m omop_lakehouse.quality.golden_cms --schema cdm_synpuf_de0` | `golden_etl_cms_de0.md` | every difference from the ETL-CMS expected output explained in `config/quality/golden_etl_cms_de0.yaml` |
+| 8 | CDM build, Sample 1 | `sample1 python3.11 -m omop_lakehouse.omop.claims_build --source cms_desynpuf_sample1` | `omop_cdm_synpuf.md` | every gate 0; PostgreSQL rows = Parquet rows |
+
+The CDM build keeps key maps (desynpuf_id → person_id, visit key → visit_occurrence_id, care site, provider,
+location) in `data/omop/<schema>/_keymaps/`: IDs stay the same on every rebuild and a new delivery gets new IDs after
+the existing ones (ADR-007 CK-1). Deleting that folder renumbers everything; do it only together with the CDM.
 
 Bronze reads a zip by extracting its single CSV to `data/bronze/<source>/_extract/` and deletes that copy after
 the batch (also when the batch fails). A re-delivered file with a new SHA-256 becomes a new batch; an unchanged file

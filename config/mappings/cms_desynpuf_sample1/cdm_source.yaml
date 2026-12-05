@@ -1,0 +1,47 @@
+# Source-to-target mapping (STM): CMS DE-SynPUF Sample 1 -> OMOP CDM 5.4 CDM_SOURCE (ADR-007)
+# Validated by scripts/validate_mapping_specs.py against the DDL, the staging schema src_cms and the vocabulary.
+spec: cdm_source
+source: cms_desynpuf_sample1
+status: reviewed
+version: 1.0.0
+review:
+  reviewed_by: project owner (delegated)
+  reviewed_on: "2026-12-04"
+  approved_decisions: [CS-2]
+  basis: "ADR-007; profiling of Sample 1 2026-12-04"
+target: {cdm_version: "5.4", schema: cdm_synpuf, table: cdm_source}
+grain: exactly one row describing this CDM
+source_tables:
+  beneficiary_summary_2008: [desynpuf_id]
+references:
+  - "CMS DE-SynPUF: https://www.cms.gov/data-research/statistics-trends-and-reports/medicare-claims-synthetic-public-use-files"
+profiling: "the CSV files inside the CMS zips are dated 2012-11-29 (zip directory listing, 2026-12-04)"
+
+fields:
+  cdm_source_name: {rule: "'CMS 2008-2010 DE-SynPUF Sample 1' (source_registry title)"}
+  cdm_source_abbreviation: {rule: "'SynPUF-Sample1'"}
+  cdm_holder: {rule: "'AmanagantiKranthi (enterprise-healthcare-omop-rwe)'"}
+  source_description:
+    rule: >-
+      'CMS 2008-2010 Data Entrepreneurs Synthetic Public Use File (DE-SynPUF), Sample 1 of 20: synthetic Medicare
+      beneficiaries with inpatient, outpatient, carrier (professional) claims and Part D drug events. Synthetic data,
+      not for clinical inference. CPT-4 is not in the vocabulary: most professional and outpatient procedure codes
+      have concept 0.'
+  source_documentation_reference: {rule: "'https://www.cms.gov/data-research/statistics-trends-and-reports/medicare-claims-synthetic-public-use-files'"}
+  cdm_etl_reference: {rule: "'https://github.com/AmanagantiKranthi/enterprise-healthcare-omop-rwe @ ' || git commit of the run"}
+  source_release_date: {rule: "DATE '2012-11-29' (date of the CSV files in the CMS zips) (decision CS-2)"}
+  cdm_release_date: {rule: "UTC date of the ETL run"}
+  cdm_version: {rule: "'5.4'"}
+  cdm_version_concept_id:
+    rule: constant
+    concept: {concept_id: 756265, domain: Metadata, name_hint: OMOP CDM Version 5.4.0}
+  vocabulary_version: {rule: "vocabulary release from the vocabulary snapshot"}
+
+decisions:
+  - id: CS-2
+    topic: release date
+    choice: the date of the CSV files inside the CMS zips
+    why: CMS does not state a release date for the samples; the file date is verifiable from the download.
+
+quality_checks:
+  - exactly one row

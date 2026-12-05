@@ -1,0 +1,82 @@
+# Source-to-target mapping (STM): CMS DE-SynPUF Sample 1 -> OMOP CDM 5.4 VISIT_OCCURRENCE (ADR-007)
+# Validated by scripts/validate_mapping_specs.py against the DDL, the staging schema src_cms and the vocabulary.
+spec: visit_occurrence
+source: cms_desynpuf_sample1
+status: reviewed
+version: 1.0.0
+review:
+  reviewed_by: project owner (delegated)
+  reviewed_on: "2026-12-04"
+  approved_decisions: [CK-1, CV-1, CV-2, CV-3]
+  basis: "ADR-007; profiling of Sample 1 2026-12-04"
+target: {cdm_version: "5.4", schema: cdm_synpuf, table: visit_occurrence}
+grain: one row per distinct visit key after the inpatient roll-up (derived.visit_key)
+source_tables:
+  inpatient_claims: [desynpuf_id, clm_id, segment, clm_from_dt, clm_thru_dt, prvdr_num, at_physn_npi]
+  outpatient_claims: [desynpuf_id, clm_id, segment, clm_from_dt, clm_thru_dt, prvdr_num, at_physn_npi]
+  carrier_claims_a: [desynpuf_id, clm_id, clm_from_dt, clm_thru_dt, tax_num_1, prf_physn_npi_1]
+  carrier_claims_b: [desynpuf_id, clm_id, clm_from_dt, clm_thru_dt, tax_num_1, prf_physn_npi_1]
+references:
+  - "OHDSI/ETL-CMS RabbitInAHat/CDMv5_CMS_MDCR_ETL.docx @ 30dc50907993d65e376609ceb692a3e12921d88a"
+  - "OHDSI/ETL-CMS python_etl/CMS_SynPuf_ETL_CDM_v5.py @ 30dc50907993d65e376609ceb692a3e12921d88a"
+profiling: >-
+  2026-12-04: inpatient 66,773 rows (68 segment-2 rows without dates), outpatient 790,790 (11,253 without a from
+  date), carrier 4,741,335 (all with dates); (clm_id, segment) unique; carrier A and B share no claim.
+
+fields:
+  visit_occurrence_id: {rule: keymap visit on the visit key (decision CK-1), from: [inpatient_claims.clm_id, outpatient_claims.clm_id, carrier_claims_a.clm_id]}
+  person_id: {rule: keymap person on desynpuf_id, from: [inpatient_claims.desynpuf_id, outpatient_claims.desynpuf_id, carrier_claims_a.desynpuf_id, carrier_claims_b.desynpuf_id]}
+  visit_concept_id: {rule: "lookup visit_by_claim on the claim type of the visit key (decision CV-2)"}
+  visit_start_date: {rule: claim from date of the visit key, from: [inpatient_claims.clm_from_dt, outpatient_claims.clm_from_dt, carrier_claims_a.clm_from_dt, carrier_claims_b.clm_from_dt]}
+  visit_start_datetime: {rule: "CAST(visit_start_date AS timestamp)", from: [inpatient_claims.clm_from_dt]}
+  visit_end_date: {rule: claim thru date of the visit key, from: [inpatient_claims.clm_thru_dt, outpatient_claims.clm_thru_dt, carrier_claims_a.clm_thru_dt, carrier_claims_b.clm_thru_dt]}
+  visit_end_datetime: {rule: "CAST(visit_end_date AS timestamp)", from: [inpatient_claims.clm_thru_dt]}
+  visit_type_concept_id: {rule: "lookup type_by_claim on the claim type (decision CV-2)"}
+  provider_id: {rule: "keymap provider on at_physn_npi (inpatient, outpatient) or prf_physn_npi_1 (carrier) of the visit's first claim", from: [inpatient_claims.at_physn_npi, outpatient_claims.at_physn_npi, carrier_claims_a.prf_physn_npi_1]}
+  care_site_id: {rule: "keymap care_site on prvdr_num (inpatient, outpatient); NULL for carrier", from: [inpatient_claims.prvdr_num, outpatient_claims.prvdr_num]}
+  visit_source_value: {rule: "claim type: 'inpatient', 'outpatient' or 'carrier'"}
+  visit_source_concept_id: {rule: "0"}
+  admitted_from_concept_id: {rule: "NULL (not in DE-SynPUF)"}
+  admitted_from_source_value: {rule: "NULL"}
+  discharged_to_concept_id: {rule: "NULL (not in DE-SynPUF)"}
+  discharged_to_source_value: {rule: "NULL"}
+  preceding_visit_occurrence_id: {rule: "LAG(visit_occurrence_id) OVER (PARTITION BY person_id ORDER BY visit_start_date, visit_end_date, visit_occurrence_id)"}
+
+derived:
+  claim_dates: >-
+    Segment-2 rows take clm_from_dt, clm_thru_dt, prvdr_num and at_physn_npi of segment 1 of the same clm_id when
+    they have none (decision CV-3), so the segments of a claim share one visit key; rows still
+    without a from date are skipped and counted.
+  visit_key: >-
+    (person, claim type, clm_from_dt, clm_thru_dt, institution) with institution = prvdr_num for inpatient and
+    outpatient and tax_num_1 for carrier (ETL-CMS). Roll-up (decision CV-1): an outpatient or carrier key whose
+    dates lie within an inpatient key of the same person (from >= inpatient from AND thru <= inpatient thru) takes
+    that inpatient visit (the earliest such inpatient visit when several qualify); it does not create a visit.
+
+concepts:
+  visit_by_claim:
+    inpatient: {concept_id: 9201, domain: Visit, name_hint: Inpatient Visit}
+    outpatient: {concept_id: 9202, domain: Visit, name_hint: Outpatient Visit}
+    carrier: {concept_id: 9202, domain: Visit, name_hint: Outpatient Visit}
+  type_by_claim:
+    inpatient: {concept_id: 32853, domain: Type Concept, name_hint: Inpatient claim}
+    outpatient: {concept_id: 32859, domain: Type Concept, name_hint: Outpatient claim}
+    carrier: {concept_id: 32871, domain: Type Concept, name_hint: Professional claim}
+
+decisions:
+  - id: CV-1
+    topic: visits from claims
+    choice: one visit per ETL-CMS visit key; outpatient and carrier claims within an inpatient stay join it
+    why: ETL document rules 1A and 1B2; NPI-based linking (2A-2F) is not used because DE-SynPUF NPIs are synthetic.
+  - id: CV-2
+    topic: visit concept and type
+    choice: inpatient 9201, outpatient and carrier 9202; types inpatient/outpatient/professional claim
+    why: CDM 5.4 needs a standard Visit concept; DE-SynPUF has no place of service.
+  - id: CV-3
+    topic: segment 2 and missing dates
+    choice: segment 2 inherits segment 1 dates; claims still without a from date are skipped
+    why: ETL-CMS skips claims without a from date; inheriting keeps the continuation rows' codes.
+
+quality_checks:
+  - visit_occurrence_id unique; start <= end; visits per claim type and the number of rolled-up claims reported
+  - every included claim maps to exactly one visit

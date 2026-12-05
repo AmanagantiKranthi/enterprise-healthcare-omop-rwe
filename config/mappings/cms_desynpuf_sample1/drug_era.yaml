@@ -1,0 +1,39 @@
+# Source-to-target mapping (STM): CMS DE-SynPUF Sample 1 -> OMOP CDM 5.4 DRUG_ERA (ADR-007)
+# Validated by scripts/validate_mapping_specs.py against the DDL, the staging schema src_cms and the vocabulary.
+spec: drug_era
+source: cms_desynpuf_sample1
+status: reviewed
+version: 1.0.0
+review:
+  reviewed_by: project owner (delegated)
+  reviewed_on: "2026-12-04"
+  approved_decisions: [CK-1]
+  basis: "ADR-007; profiling of Sample 1 2026-12-04"
+target: {cdm_version: "5.4", schema: cdm_synpuf, table: drug_era}
+grain: one row per era of a person and ingredient (30-day persistence window)
+source_tables:
+  prescription_drug_events: [desynpuf_id, prod_srvc_id, srvc_dt, days_suply_num]
+references:
+  - "OHDSI/ETL-CMS SQL/create_CDMv5_drug_era_non_stockpile.sql @ 30dc50907993d65e376609ceb692a3e12921d88a"
+profiling: "derived from drug_exposure of this CDM"
+
+fields:
+  drug_era_id: {rule: "1..n ORDER BY person_id, drug_concept_id, drug_era_start_date"}
+  person_id: {rule: drug_exposure.person_id, from: [prescription_drug_events.desynpuf_id]}
+  drug_concept_id: {rule: "ingredient of drug_exposure.drug_concept_id (concept_ancestor, RxNorm Ingredient)", from: [prescription_drug_events.prod_srvc_id]}
+  drug_era_start_date: {rule: MIN(start) of the era, from: [prescription_drug_events.srvc_dt]}
+  drug_era_end_date: {rule: MAX(end) of the era, from: [prescription_drug_events.days_suply_num]}
+  drug_exposure_count: {rule: COUNT(*) of the exposures in the era}
+  gap_days: {rule: era length in days - days covered by its sub-exposures}
+
+derived:
+  era: same algorithm and code as the MIMIC drug_era spec (omop_lakehouse.omop.transforms.drug_era, 30 days)
+
+decisions:
+  - id: CK-1
+    topic: era IDs
+    choice: 1..n over the sort order of the era columns
+    why: deterministic IDs (MIMIC decision CE-2/DE-2 pattern)
+
+quality_checks:
+  - start <= end; counts >= 1; gap_days >= 0

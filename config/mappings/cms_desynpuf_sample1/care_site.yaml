@@ -1,0 +1,40 @@
+# Source-to-target mapping (STM): CMS DE-SynPUF Sample 1 -> OMOP CDM 5.4 CARE_SITE (ADR-007)
+# Validated by scripts/validate_mapping_specs.py against the DDL, the staging schema src_cms and the vocabulary.
+spec: care_site
+source: cms_desynpuf_sample1
+status: reviewed
+version: 1.0.0
+review:
+  reviewed_by: project owner (delegated)
+  reviewed_on: "2026-12-04"
+  approved_decisions: [CK-1, CS-1]
+  basis: "ADR-007; profiling of Sample 1 2026-12-04"
+target: {cdm_version: "5.4", schema: cdm_synpuf, table: care_site}
+grain: one row per distinct prvdr_num of the included inpatient and outpatient claims
+source_tables:
+  inpatient_claims: [desynpuf_id, clm_id, prvdr_num]
+  outpatient_claims: [desynpuf_id, clm_id, prvdr_num]
+references:
+  - "OHDSI/ETL-CMS RabbitInAHat/CDMv5_CMS_MDCR_ETL.docx @ 30dc50907993d65e376609ceb692a3e12921d88a"
+profiling: "2026-12-04: prvdr_num present on every inpatient and outpatient claim of Sample 1"
+
+fields:
+  care_site_id: {rule: keymap care_site on prvdr_num (decision CK-1), from: [inpatient_claims.prvdr_num, outpatient_claims.prvdr_num]}
+  care_site_name: {rule: "NULL (not in source)"}
+  place_of_service_concept_id: {rule: "concepts.inpatient_facility if the number is on any inpatient claim, else concepts.outpatient_facility", from: [inpatient_claims.prvdr_num]}
+  location_id: {rule: "NULL (facility addresses are not in DE-SynPUF)"}
+  care_site_source_value: {rule: prvdr_num, from: [inpatient_claims.prvdr_num, outpatient_claims.prvdr_num]}
+  place_of_service_source_value: {rule: "'Inpatient Facility' or 'Outpatient Facility' (ETL document)"}
+
+concepts:
+  inpatient_facility: {concept_id: 8717, domain: Visit, name_hint: Inpatient Hospital}
+  outpatient_facility: {concept_id: 8756, domain: Visit, name_hint: Outpatient Hospital}
+
+decisions:
+  - id: CS-1
+    topic: care sites
+    choice: institutional providers (prvdr_num) only; carrier tax numbers are not care sites in v1.0.0
+    why: A tax number identifies a billing entity, not a site; DE-SynPUF tax numbers are synthetic.
+
+quality_checks:
+  - care_site_id unique; every visit_occurrence.care_site_id exists in care_site

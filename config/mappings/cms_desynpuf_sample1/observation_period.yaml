@@ -1,0 +1,53 @@
+# Source-to-target mapping (STM): CMS DE-SynPUF Sample 1 -> OMOP CDM 5.4 OBSERVATION_PERIOD (ADR-007)
+# Validated by scripts/validate_mapping_specs.py against the DDL, the staging schema src_cms and the vocabulary.
+spec: observation_period
+source: cms_desynpuf_sample1
+status: reviewed
+version: 1.0.0
+review:
+  reviewed_by: project owner (delegated)
+  reviewed_on: "2026-12-04"
+  approved_decisions: [CK-1, CO-1]
+  basis: "ADR-007; profiling of Sample 1 2026-12-04"
+target: {cdm_version: "5.4", schema: cdm_synpuf, table: observation_period}
+grain: one row per merged period of a person (derived.periods)
+source_tables:
+  beneficiary_summary_2008: [desynpuf_id, bene_birth_dt, bene_death_dt, bene_hi_cvrage_tot_mons, bene_smi_cvrage_tot_mons, bene_hmo_cvrage_tot_mons, plan_cvrg_mos_num]
+  beneficiary_summary_2009: [desynpuf_id, bene_birth_dt, bene_death_dt, bene_hi_cvrage_tot_mons, bene_smi_cvrage_tot_mons, bene_hmo_cvrage_tot_mons, plan_cvrg_mos_num]
+  beneficiary_summary_2010: [desynpuf_id, bene_birth_dt, bene_death_dt, bene_hi_cvrage_tot_mons, bene_smi_cvrage_tot_mons, bene_hmo_cvrage_tot_mons, plan_cvrg_mos_num]
+  inpatient_claims: [desynpuf_id, clm_from_dt, clm_thru_dt]
+  outpatient_claims: [desynpuf_id, clm_from_dt, clm_thru_dt]
+  carrier_claims_a: [desynpuf_id, clm_from_dt, clm_thru_dt]
+  carrier_claims_b: [desynpuf_id, clm_from_dt, clm_thru_dt]
+  prescription_drug_events: [desynpuf_id, srvc_dt, days_suply_num]
+references:
+  - "OHDSI/ETL-CMS RabbitInAHat/CDMv5_CMS_MDCR_ETL.docx @ 30dc50907993d65e376609ceb692a3e12921d88a"
+profiling: "2026-12-04: coverage month counts 0-12 on every beneficiary row; 224 inpatient and 312 outpatient claims start before 2008"
+
+fields:
+  observation_period_id: {rule: "1..n ORDER BY person_id, observation_period_start_date (decision CK-1)"}
+  person_id: {rule: keymap person on desynpuf_id, from: [beneficiary_summary_2008.desynpuf_id, beneficiary_summary_2009.desynpuf_id, beneficiary_summary_2010.desynpuf_id]}
+  observation_period_start_date: {rule: MIN(start) of the merged period, from: [beneficiary_summary_2008.bene_hi_cvrage_tot_mons, inpatient_claims.clm_from_dt, prescription_drug_events.srvc_dt]}
+  observation_period_end_date: {rule: MAX(end) of the merged period, from: [beneficiary_summary_2010.bene_death_dt, inpatient_claims.clm_thru_dt, prescription_drug_events.days_suply_num]}
+  period_type_concept_id:
+    rule: constant (decision CO-1)
+    concept: {concept_id: 32813, domain: Type Concept, name_hint: Claim enrolment record}
+
+derived:
+  enrolled_years: >-
+    Per person and beneficiary year Y: enrolled when GREATEST(bene_hi_cvrage_tot_mons, bene_smi_cvrage_tot_mons,
+    bene_hmo_cvrage_tot_mons, plan_cvrg_mos_num) > 0; interval Y-01-01 .. LEAST(Y-12-31, bene_death_dt of that row).
+  periods: >-
+    enrolled_years united with every visit (start .. end) and every drug exposure (start .. end) of the person;
+    intervals that overlap or touch (next start <= previous end + 1 day) are merged into one period.
+
+decisions:
+  - id: CO-1
+    topic: observation periods of claims data
+    choice: enrollment years united with the dates of the person's visits and drug exposures, merged
+    why: >-
+      A person is observable while enrolled (ETL document). The union keeps every event inside a period (claims
+      that start in late 2007; claims in a year without coverage months).
+
+quality_checks:
+  - periods of a person do not overlap; start <= end; every event of the CDM lies inside a period

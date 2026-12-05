@@ -1,0 +1,55 @@
+# Explained differences of the claims ETL golden test (omop_lakehouse.quality.golden_cms, ADR-007 decision CT-1):
+# our CDM built from the ETL-CMS DE_0 fixture vs ETL-CMS's hand-coded expected output (ETL-CMS @ 30dc509;
+# python_etl/test_data/output, last changed in d9316d3 on 2015-08-07).
+# Every row that is only in one output must be listed here with the reason; anything else fails the test.
+# Format: differences: {<comparison name>: [{side: expected|ours, row: [values as text], why: reason}]}
+# Values are quoted so YAML keeps them as text (dates, codes with a leading zero).
+# Evidence for each reason: data/landing/etl_cms_de0/DE_0/*.csv (source), expected_output/*.csv, and the ETL-CMS
+# repository at 30dc509 (hand_conversion/*.docx, python_etl/CMS_SynPuf_ETL_CDM_v5.py).
+differences:
+  observation_period:
+    - side: expected
+      row: ["0004D03F1BD5E607", "2008-07-01", "2010-12-31"]
+      why: >-
+        Rule difference, not a defect (ADR-007 CO-1). The hand-coded file starts the period on the 65th birthday
+        (BENE_BIRTH_DT 1943-07-01), following the hand-conversion spec that corrects the period with the birth
+        date. The 2008 beneficiary file reports 12 coverage months (BENE_HI, SMI and HMO_CVRAGE_TOT_MONS = 12), and
+        we follow the enrollment data. The ETL-CMS Python ETL at 30dc509 uses neither rule (first to last activity
+        date).
+    - side: ours
+      row: ["0004D03F1BD5E607", "2008-01-01", "2010-12-31"]
+      why: >-
+        Same person as the expected row: 12 enrollment months in 2008 start the period on 2008-01-01 (CO-1).
+  event facts (person, date, code):
+    - side: expected
+      row: ["0002056B40CEE448", "2009-02-08", "416"]
+      why: >-
+        Same fact as ours "0416". The source field is ICD9_DGNS_CD_6 = 0416 (inpatient claim 744651196200598), and
+        the expected row's condition_source_concept_id 44835611 is ICD9CM 041.6; the hand-coded
+        condition_source_value lost the leading zero (416 would be ICD9CM 416, a different code).
+    - side: ours
+      row: ["0002056B40CEE448", "2009-02-08", "0416"]
+      why: >-
+        Source value kept as in the source (ICD9_DGNS_CD_6 of inpatient claim 744651196200598); see the expected
+        row "416".
+    - side: expected
+      row: ["0002056B40CEE450", "2008-04-04", "V1588"]
+      why: >-
+        Typo in the expected observation.csv: person 0002056B40CEE450 is not in the expected person.csv. The source
+        row is ICD9_DGNS_CD_3 of outpatient claim 90322200093989, which belongs to 0002056B40CEE448.
+    - side: ours
+      row: ["0002056B40CEE448", "2008-04-04", "V1588"]
+      why: >-
+        Correct person for ICD9_DGNS_CD_3 of outpatient claim 90322200093989; see the expected row with the
+        mistyped person id.
+    - side: ours
+      row: ["0002056B40CEE448", "2008-04-04", "7384"]
+      why: >-
+        Outpatient admitting diagnosis (ADMTNG_ICD9_DGNS_CD of outpatient claim 90322200093989). The hand-coded
+        file (2015-08) maps admitting diagnoses of inpatient claims only; the ETL-CMS Python ETL maps them for
+        outpatient claims too since 3900252 (2015-12-09, process_outpatient_records), and so do we (CE-1).
+    - side: ours
+      row: ["0004D03F1BD5E607", "2008-08-31", "7062"]
+      why: >-
+        Outpatient admitting diagnosis (ADMTNG_ICD9_DGNS_CD of outpatient claim 90182200681875); same reason as
+        7384 above.

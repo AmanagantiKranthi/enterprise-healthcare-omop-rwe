@@ -1,0 +1,38 @@
+# Source-to-target mapping (STM): CMS DE-SynPUF Sample 1 -> OMOP CDM 5.4 CONDITION_ERA (ADR-007)
+# Validated by scripts/validate_mapping_specs.py against the DDL, the staging schema src_cms and the vocabulary.
+spec: condition_era
+source: cms_desynpuf_sample1
+status: reviewed
+version: 1.0.0
+review:
+  reviewed_by: project owner (delegated)
+  reviewed_on: "2026-12-04"
+  approved_decisions: [CK-1]
+  basis: "ADR-007; profiling of Sample 1 2026-12-04"
+target: {cdm_version: "5.4", schema: cdm_synpuf, table: condition_era}
+grain: one row per era of a person and condition concept (30-day persistence window)
+source_tables:
+  carrier_claims_a: [desynpuf_id, icd9_dgns_cd_1, clm_from_dt, clm_thru_dt]
+references:
+  - "OHDSI/ETL-CMS SQL/create_CDMv5_condition_era.sql @ 30dc50907993d65e376609ceb692a3e12921d88a"
+profiling: "derived from condition_occurrence of this CDM"
+
+fields:
+  condition_era_id: {rule: "1..n ORDER BY person_id, condition_concept_id, condition_era_start_date"}
+  person_id: {rule: condition_occurrence.person_id, from: [carrier_claims_a.desynpuf_id]}
+  condition_concept_id: {rule: "condition_occurrence.condition_concept_id (rows with 0 left out)", from: [carrier_claims_a.icd9_dgns_cd_1]}
+  condition_era_start_date: {rule: MIN(condition_start_date) of the era, from: [carrier_claims_a.clm_from_dt]}
+  condition_era_end_date: {rule: "MAX(COALESCE(condition_end_date, condition_start_date)) of the era", from: [carrier_claims_a.clm_thru_dt]}
+  condition_occurrence_count: {rule: COUNT(*) of the occurrences in the era}
+
+derived:
+  era: same algorithm and code as the MIMIC condition_era spec (omop_lakehouse.omop.transforms.condition_era, 30 days)
+
+decisions:
+  - id: CK-1
+    topic: era IDs
+    choice: 1..n over the sort order of the era columns
+    why: deterministic IDs (MIMIC decision CE-2/DE-2 pattern)
+
+quality_checks:
+  - start <= end; counts >= 1; no concept 0

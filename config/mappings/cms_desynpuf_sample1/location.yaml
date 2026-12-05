@@ -1,0 +1,45 @@
+# Source-to-target mapping (STM): CMS DE-SynPUF Sample 1 -> OMOP CDM 5.4 LOCATION (ADR-007)
+# Validated by scripts/validate_mapping_specs.py against the DDL, the staging schema src_cms and the vocabulary.
+spec: location
+source: cms_desynpuf_sample1
+status: reviewed
+version: 1.0.0
+review:
+  reviewed_by: project owner (delegated)
+  reviewed_on: "2026-12-04"
+  approved_decisions: [CK-1, CS-1]
+  basis: "ADR-007; profiling of Sample 1 2026-12-04"
+target: {cdm_version: "5.4", schema: cdm_synpuf, table: location}
+grain: one row per distinct (sp_state_code, bene_county_cd) of the persons' latest beneficiary year
+source_tables:
+  beneficiary_summary_2008: [desynpuf_id, sp_state_code, bene_county_cd]
+  beneficiary_summary_2009: [desynpuf_id, sp_state_code, bene_county_cd]
+  beneficiary_summary_2010: [desynpuf_id, sp_state_code, bene_county_cd]
+references:
+  - "OHDSI/ETL-CMS RabbitInAHat/CDMv5_CMS_MDCR_ETL.docx @ 30dc50907993d65e376609ceb692a3e12921d88a"
+profiling: "2026-12-04: state and county codes are SSA codes (numbers), present on every beneficiary row"
+
+fields:
+  location_id: {rule: keymap location on state and county (decision CK-1), from: [beneficiary_summary_2010.sp_state_code, beneficiary_summary_2010.bene_county_cd]}
+  address_1: {rule: "NULL"}
+  address_2: {rule: "NULL"}
+  city: {rule: "NULL"}
+  state: {rule: "CAST(sp_state_code AS string) (SSA state code, not a postal abbreviation)", from: [beneficiary_summary_2010.sp_state_code]}
+  zip: {rule: "NULL"}
+  county: {rule: "CAST(bene_county_cd AS string) (SSA county code)", from: [beneficiary_summary_2010.bene_county_cd]}
+  location_source_value: {rule: "state || '-' || county (ETL document)", from: [beneficiary_summary_2010.sp_state_code, beneficiary_summary_2010.bene_county_cd]}
+  country_concept_id:
+    rule: constant
+    concept: {concept_id: 4330442, domain: Geography, name_hint: United States of America}
+  country_source_value: {rule: "'US'"}
+  latitude: {rule: "NULL"}
+  longitude: {rule: "NULL"}
+
+decisions:
+  - id: CS-1
+    topic: locations
+    choice: one location per state and county of the person's latest year; SSA codes kept as text
+    why: The ETL document builds location from these fields; translating SSA codes needs a crosswalk not in scope.
+
+quality_checks:
+  - location_id unique; every person.location_id exists in location
