@@ -10,6 +10,9 @@
 -- By hand: psql -v ON_ERROR_STOP=1 -v cohort_id=<id> -v cdm=cdm_mimic -v results=results -v mart=t2dm_patient
 --          -f sql/gold/rwe_t2dm.sql
 -- Idempotent: the rows of this cohort definition are replaced in one transaction.
+-- Staged in temporary tables (dropped at commit), each with a key or index and fresh statistics: as one statement
+-- with common table expressions, the 67,667-person SYNPUF cohort ran for more than 80 minutes (2026-12-05;
+-- materialized CTEs carry no statistics or indexes, and every drug exposure was expanded over concept_ancestor).
 --
 -- Windows (all dates; MIMIC-IV dates are shifted per patient, only intervals are meaningful there):
 --   follow-up   index_date .. cohort_end_date (end of the observation period, the cohort's exit)
@@ -68,111 +71,131 @@ COMMENT ON COLUMN gold.:"mart".rx_a10_other IS 'A10 drug not under A10A, A10BA, 
 
 DELETE FROM gold.:"mart" WHERE cohort_definition_id = :cohort_id;
 
+SET LOCAL work_mem = '64MB';
+
+CREATE TEMPORARY TABLE t2_cohort ON COMMIT DROP AS
+SELECT subject_id AS person_id, cohort_start_date AS index_date, cohort_end_date
+FROM :"results".cohort
+WHERE cohort_definition_id = :cohort_id;
+ALTER TABLE t2_cohort ADD PRIMARY KEY (person_id);  -- one entry per person (first event); fails loudly otherwise
+ANALYZE t2_cohort;
+
+-- the cohort's entry concept set (201826 Type 2 diabetes mellitus with valid descendants)
+CREATE TEMPORARY TABLE t2_codes ON COMMIT DROP AS
+SELECT 201826 AS concept_id
+UNION
+SELECT ca.descendant_concept_id
+FROM vocab.concept_ancestor ca
+JOIN vocab.concept c ON c.concept_id = ca.descendant_concept_id AND c.invalid_reason IS NULL
+WHERE ca.ancestor_concept_id = 201826;
+ALTER TABLE t2_codes ADD PRIMARY KEY (concept_id);
+ANALYZE t2_codes;
+
+-- index event: the first T2DM condition record (lowest condition_occurrence_id) on the index date
+CREATE TEMPORARY TABLE t2_index_event ON COMMIT DROP AS
+SELECT DISTINCT ON (co.person_id) co.person_id, co.visit_occurrence_id
+FROM :"cdm".condition_occurrence co
+JOIN t2_codes t ON t.concept_id = co.condition_concept_id
+JOIN t2_cohort k ON k.person_id = co.person_id AND co.condition_start_date = k.index_date
+ORDER BY co.person_id, co.condition_occurrence_id;
+ALTER TABLE t2_index_event ADD PRIMARY KEY (person_id);
+CREATE INDEX ON t2_index_event (visit_occurrence_id);
+ANALYZE t2_index_event;
+
+CREATE TEMPORARY TABLE t2_index_visit ON COMMIT DROP AS
+SELECT e.person_id, v.visit_occurrence_id, v.visit_concept_id, v.visit_start_date, v.visit_end_date
+FROM t2_index_event e
+JOIN :"cdm".visit_occurrence v ON v.visit_occurrence_id = e.visit_occurrence_id;
+ALTER TABLE t2_index_visit ADD PRIMARY KEY (person_id);
+ANALYZE t2_index_visit;
+
+-- visits other than an index visit, starting in follow-up
+CREATE TEMPORARY TABLE t2_later_visits ON COMMIT DROP AS
+SELECT k.person_id, count(*) AS n, min(v.visit_start_date) AS first_start
+FROM t2_cohort k
+JOIN :"cdm".visit_occurrence v
+  ON v.person_id = k.person_id AND v.visit_start_date BETWEEN k.index_date AND k.cohort_end_date
+WHERE NOT EXISTS (SELECT 1 FROM t2_index_event e WHERE e.visit_occurrence_id = v.visit_occurrence_id)
+GROUP BY k.person_id;
+ALTER TABLE t2_later_visits ADD PRIMARY KEY (person_id);
+ANALYZE t2_later_visits;
+
+CREATE TEMPORARY TABLE t2_deaths ON COMMIT DROP AS
+SELECT DISTINCT k.person_id
+FROM t2_cohort k
+JOIN :"cdm".death d ON d.person_id = k.person_id AND d.death_date BETWEEN k.index_date AND k.cohort_end_date;
+ALTER TABLE t2_deaths ADD PRIMARY KEY (person_id);
+ANALYZE t2_deaths;
+
+-- Hemoglobin A1c/Hemoglobin.total in Blood: LOINC 4548-4, 4549-2, 17855-8, 17856-6, 59261-8, 62388-4, 71875-9,
+-- in the observation period that contains the index date
+CREATE TEMPORARY TABLE t2_hba1c ON COMMIT DROP AS
+SELECT k.person_id, k.index_date, k.cohort_end_date, m.measurement_id, m.measurement_date,
+       CASE WHEN m.unit_concept_id = 8554 THEN m.value_as_number END AS pct
+FROM t2_cohort k
+JOIN :"cdm".measurement m ON m.person_id = k.person_id
+JOIN :"cdm".observation_period op
+  ON op.person_id = k.person_id
+ AND k.index_date BETWEEN op.observation_period_start_date AND op.observation_period_end_date
+ AND m.measurement_date BETWEEN op.observation_period_start_date AND op.observation_period_end_date
+WHERE m.measurement_concept_id IN (3004410, 3003309, 3007263, 3005673, 40762352, 40765129, 42869630);
+CREATE INDEX ON t2_hba1c (person_id);
+ANALYZE t2_hba1c;
+
+-- the drug concepts under the ATC classes (vocabulary ATC); scripts/rwe_t2dm.py check verifies every id against
+-- vocab.concept
+CREATE TEMPORARY TABLE t2_atc ON COMMIT DROP AS
+SELECT a.class, ca.descendant_concept_id AS concept_id
+FROM (VALUES ('A10', 21600712), ('A10A', 21600713), ('A10BA', 21600745), ('A10BB', 21600749),
+             ('A10BH', 21600783), ('A10BJ', 1123618), ('A10BK', 1123627)) AS a (class, concept_id)
+JOIN vocab.concept_ancestor ca ON ca.ancestor_concept_id = a.concept_id;
+CREATE INDEX ON t2_atc (concept_id);
+ANALYZE t2_atc;
+
+CREATE TEMPORARY TABLE t2_rx ON COMMIT DROP AS
+SELECT k.person_id, de.drug_exposure_id, a.class,
+       (de.visit_occurrence_id = iv.visit_occurrence_id) AS on_index_visit
+FROM t2_cohort k
+JOIN :"cdm".drug_exposure de
+  ON de.person_id = k.person_id AND de.drug_exposure_start_date BETWEEN k.index_date AND k.cohort_end_date
+JOIN t2_atc a ON a.concept_id = de.drug_concept_id
+LEFT JOIN t2_index_visit iv ON iv.person_id = k.person_id;
+CREATE INDEX ON t2_rx (drug_exposure_id);
+ANALYZE t2_rx;
+
 INSERT INTO gold.:"mart" (
     cohort_definition_id, person_id, index_date, cohort_end_date, followup_days, gender_concept_id, age_at_index,
     index_visit_occurrence_id, index_visit_concept_id, index_visit_days, admissions_after_index,
     days_to_next_admission, died_in_followup, hba1c_tests_total, hba1c_tests_followup, hba1c_tested_index_90d,
     hba1c_index_pct, hba1c_last_pct, hba1c_any_ge_7_pct, rx_a10_any, rx_a10_index_visit, rx_insulin, rx_biguanide,
     rx_sulfonylurea, rx_dpp4, rx_glp1, rx_sglt2, rx_a10_other)
-WITH cohort AS (
-    SELECT subject_id AS person_id, cohort_start_date AS index_date, cohort_end_date
-    FROM :"results".cohort
-    WHERE cohort_definition_id = :cohort_id
-), t2dm_codes AS (
-    -- the cohort's entry concept set (201826 Type 2 diabetes mellitus with valid descendants)
-    SELECT 201826 AS concept_id
-    UNION
-    SELECT ca.descendant_concept_id
-    FROM vocab.concept_ancestor ca
-    JOIN vocab.concept c ON c.concept_id = ca.descendant_concept_id AND c.invalid_reason IS NULL
-    WHERE ca.ancestor_concept_id = 201826
-), index_event AS (
-    SELECT person_id, visit_occurrence_id
-    FROM (
-        SELECT co.person_id, co.visit_occurrence_id,
-               ROW_NUMBER() OVER (PARTITION BY co.person_id ORDER BY co.condition_occurrence_id) AS rn
-        FROM :"cdm".condition_occurrence co
-        JOIN t2dm_codes t ON t.concept_id = co.condition_concept_id
-        JOIN cohort k ON k.person_id = co.person_id AND co.condition_start_date = k.index_date
-    ) x
-    WHERE rn = 1
-), index_visit AS (
-    SELECT k.person_id, v.visit_occurrence_id, v.visit_concept_id, v.visit_start_date, v.visit_end_date
-    FROM cohort k
-    JOIN index_event e ON e.person_id = k.person_id
-    JOIN :"cdm".visit_occurrence v ON v.visit_occurrence_id = e.visit_occurrence_id
-), later_visits AS (
-    SELECT k.person_id, count(*) AS n, min(v.visit_start_date) AS first_start
-    FROM cohort k
-    JOIN :"cdm".visit_occurrence v
-      ON v.person_id = k.person_id AND v.visit_start_date BETWEEN k.index_date AND k.cohort_end_date
-    LEFT JOIN index_event e ON e.visit_occurrence_id = v.visit_occurrence_id
-    WHERE e.visit_occurrence_id IS NULL
-    GROUP BY k.person_id
-), deaths AS (
-    SELECT DISTINCT k.person_id
-    FROM cohort k
-    JOIN :"cdm".death d ON d.person_id = k.person_id AND d.death_date BETWEEN k.index_date AND k.cohort_end_date
-), hba1c AS (
-    -- Hemoglobin A1c/Hemoglobin.total in Blood: LOINC 4548-4, 4549-2, 17855-8, 17856-6, 59261-8, 62388-4, 71875-9
-    SELECT k.person_id, k.index_date, k.cohort_end_date, m.measurement_id, m.measurement_date,
-           CASE WHEN m.unit_concept_id = 8554 THEN m.value_as_number END AS pct
-    FROM cohort k
-    JOIN :"cdm".measurement m ON m.person_id = k.person_id
-    JOIN :"cdm".observation_period op
-      ON op.person_id = k.person_id
-     AND k.index_date BETWEEN op.observation_period_start_date AND op.observation_period_end_date
-     AND m.measurement_date BETWEEN op.observation_period_start_date AND op.observation_period_end_date
-    WHERE m.measurement_concept_id IN (3004410, 3003309, 3007263, 3005673, 40762352, 40765129, 42869630)
-), hba1c_person AS (
+WITH hba1c_person AS (
     SELECT person_id,
            count(*) AS n_total,
            count(*) FILTER (WHERE measurement_date BETWEEN index_date AND cohort_end_date) AS n_followup,
            bool_or(measurement_date BETWEEN index_date - 90 AND index_date + 90) AS tested_90d,
            bool_or(pct >= 7.0 AND measurement_date BETWEEN index_date - 90 AND cohort_end_date) AS any_ge_7
-    FROM hba1c
+    FROM t2_hba1c
     GROUP BY person_id
 ), hba1c_index AS (
-    SELECT person_id, pct
-    FROM (
-        SELECT person_id, pct,
-               ROW_NUMBER() OVER (PARTITION BY person_id
-                                  ORDER BY abs(measurement_date - index_date), measurement_date, measurement_id) AS rn
-        FROM hba1c
-        WHERE pct IS NOT NULL AND measurement_date BETWEEN index_date - 90 AND index_date + 90
-    ) x
-    WHERE rn = 1
+    SELECT DISTINCT ON (person_id) person_id, pct
+    FROM t2_hba1c
+    WHERE pct IS NOT NULL AND measurement_date BETWEEN index_date - 90 AND index_date + 90
+    ORDER BY person_id, abs(measurement_date - index_date), measurement_date, measurement_id
 ), hba1c_last AS (
-    SELECT person_id, pct
-    FROM (
-        SELECT person_id, pct,
-               ROW_NUMBER() OVER (PARTITION BY person_id ORDER BY measurement_date DESC, measurement_id DESC) AS rn
-        FROM hba1c
-        WHERE pct IS NOT NULL AND measurement_date BETWEEN index_date AND cohort_end_date
-    ) x
-    WHERE rn = 1
-), atc (class, concept_id) AS (
-    -- ATC classes (vocabulary ATC); scripts/rwe_t2dm.py check verifies every id against vocab.concept
-    VALUES ('A10', 21600712), ('A10A', 21600713), ('A10BA', 21600745), ('A10BB', 21600749),
-           ('A10BH', 21600783), ('A10BJ', 1123618), ('A10BK', 1123627)
-), rx AS (
-    SELECT k.person_id, de.drug_exposure_id, a.class,
-           (de.visit_occurrence_id = iv.visit_occurrence_id) AS on_index_visit
-    FROM cohort k
-    JOIN :"cdm".drug_exposure de
-      ON de.person_id = k.person_id AND de.drug_exposure_start_date BETWEEN k.index_date AND k.cohort_end_date
-    JOIN vocab.concept_ancestor ca ON ca.descendant_concept_id = de.drug_concept_id
-    JOIN atc a ON a.concept_id = ca.ancestor_concept_id
-    LEFT JOIN index_visit iv ON iv.person_id = k.person_id
+    SELECT DISTINCT ON (person_id) person_id, pct
+    FROM t2_hba1c
+    WHERE pct IS NOT NULL AND measurement_date BETWEEN index_date AND cohort_end_date
+    ORDER BY person_id, measurement_date DESC, measurement_id DESC
 ), rx_exposure AS (
     -- one row per A10 drug exposure: which subclasses it falls under
     SELECT person_id, drug_exposure_id, bool_or(coalesce(on_index_visit, false)) AS on_index_visit,
            bool_or(class = 'A10A') AS insulin, bool_or(class = 'A10BA') AS biguanide,
            bool_or(class = 'A10BB') AS sulfonylurea, bool_or(class = 'A10BH') AS dpp4,
            bool_or(class = 'A10BJ') AS glp1, bool_or(class = 'A10BK') AS sglt2
-    FROM rx
-    WHERE drug_exposure_id IN (SELECT drug_exposure_id FROM rx WHERE class = 'A10')
+    FROM t2_rx
     GROUP BY person_id, drug_exposure_id
+    HAVING bool_or(class = 'A10')
 ), rx_person AS (
     SELECT person_id, bool_or(on_index_visit) AS index_visit, bool_or(insulin) AS insulin,
            bool_or(biguanide) AS biguanide, bool_or(sulfonylurea) AS sulfonylurea, bool_or(dpp4) AS dpp4,
@@ -209,11 +232,11 @@ SELECT :cohort_id,
        coalesce(r.glp1, false),
        coalesce(r.sglt2, false),
        coalesce(r.other, false)
-FROM cohort k
+FROM t2_cohort k
 JOIN :"cdm".person p ON p.person_id = k.person_id
-LEFT JOIN index_visit iv ON iv.person_id = k.person_id
-LEFT JOIN later_visits lv ON lv.person_id = k.person_id
-LEFT JOIN deaths d ON d.person_id = k.person_id
+LEFT JOIN t2_index_visit iv ON iv.person_id = k.person_id
+LEFT JOIN t2_later_visits lv ON lv.person_id = k.person_id
+LEFT JOIN t2_deaths d ON d.person_id = k.person_id
 LEFT JOIN hba1c_person h ON h.person_id = k.person_id
 LEFT JOIN hba1c_index hi ON hi.person_id = k.person_id
 LEFT JOIN hba1c_last hl ON hl.person_id = k.person_id
