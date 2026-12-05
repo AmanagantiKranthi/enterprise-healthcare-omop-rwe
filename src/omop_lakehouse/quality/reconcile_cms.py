@@ -49,7 +49,13 @@ TableReader = Callable[[str, str], DataFrame]
 KEYMAPS = ("person", "location", "visit", "care_site", "provider")
 WORK_TABLES = ("rc_bene", "rc_claims", "rc_keys", "rc_cv", "rc_visits", "rc_codes", "rc_heads", "rc_map",
                "rc_events", "rc_result", *[f"rc_km_{k}" for k in KEYMAPS])
-SESSION = ["SET LOCAL work_mem = '128MB'"]   # PostgreSQL runs with mem_limit 4g (docker/compose.yaml)
+# Session settings of every work and check statement. PostgreSQL runs with mem_limit 4g and a 1 GB /dev/shm
+# (docker/compose.yaml). A Parallel Hash join keeps its shared hash table in /dev/shm (up to work_mem x
+# hash_mem_multiplier x participants per join): with 128MB the joins of rc_cv asked for more than 1 GB and failed
+# with "could not resize shared memory segment ... No space left on device" (2026-12-05). Parallel scans stay on;
+# each process builds its own hash table in private memory (at most 64MB x 2 per hash node) and spills the rest to
+# temporary files.
+SESSION = ["SET LOCAL work_mem = '64MB'", "SET LOCAL enable_parallel_hash = off"]
 PG_TYPE = {"integer": "int", "bigint": "bigint", "date": "date", "timestamp": "timestamp", "text": "text",
            "varchar": "text", "numeric": "float8", "float": "float8"}
 
