@@ -212,9 +212,19 @@ def cmd_run(args: argparse.Namespace) -> int:
     deploy = json.loads((REPO_ROOT / "build" / "glue" / "last_deploy.json").read_text(encoding="utf-8"))
     session, account = aws()
     glue, s3 = session.client("glue"), session.client("s3")
-    run_id = glue.start_job_run(JobName=JOB, WorkerType="G.1X", NumberOfWorkers=args.workers, Arguments={
-        "--step": args.step, "--source": args.source, "--bundle": deploy["bundle"],
-        "--git_commit": deploy["git_commit"]})["JobRunId"]
+    arguments = {"--step": args.step, "--source": args.source, "--bundle": deploy["bundle"],
+                 "--git_commit": deploy["git_commit"]}
+    for attempt in range(1, 16):
+        try:
+            run_id = glue.start_job_run(JobName=JOB, WorkerType="G.1X", NumberOfWorkers=args.workers,
+                                        Arguments=arguments)["JobRunId"]
+            break
+        except glue.exceptions.ConcurrentRunsExceededException:
+            # The job allows one run at a time, and Glue frees the slot a little after the previous run ends.
+            if attempt == 15:
+                raise
+            print("the previous run still holds the job's only slot; retrying in 20 s")
+            time.sleep(20)
     print(f"started {JOB} run {run_id} ({args.step} {args.source}, {args.workers} x G.1X, Flex)")
     state = None
     while state not in TERMINAL:

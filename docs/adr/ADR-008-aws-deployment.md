@@ -134,6 +134,7 @@ Glue 6.0 standard, so the price does not argue for an early Spark 4 migration (A
   `backend.tfbackend`; documents write `<account-id>`.
 - Activating IAM access to Billing applies to the whole account: any IAM identity whose policies allow billing
   actions can now open the Billing and Cost Management pages.
+- AW-12, MIMIC demo (2026-12-05): Silver and the OMOP build ran on Glue 5.1 Flex with 2 G.1X workers (207 s and 455 s); every Silver table (10/10) and every CDM table but `cdm_source` (11/12, its ETL reference names the commit) has the local fingerprint. The first run failed at start (the entry script asked `getResolvedOptions` for Glue's reserved `JOB_RUN_ID`) and the second start was refused for a short while after the previous run ended (one run at a time); both fixed. Glue charges: USD 0.13. Locally the OMOP build takes 93 s: the Glue time is mostly start-up and S3 round trips, which matter less for SynPUF.
 - Budget alert e-mail: AWS Budgets requires recipients added on or after 2026-09-30 to verify their address before
   alerts are delivered. The recipient was verified on 2026-12-05 (Budgets console: "1/1 email verified", 4 alerts).
   The account also holds an older budget `AWS-Lakehouse-Monthly-Limit` (USD 5) that this project does not manage.
