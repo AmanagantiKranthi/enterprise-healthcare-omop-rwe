@@ -90,6 +90,9 @@ derby.log
 !*.tfbackend.example
 .terraform.lock.hcl.bak
 
+# Build output (Glue bundle: scripts/aws_glue.py deploy)
+/build/
+
 # Logs
 logs/
 *.log

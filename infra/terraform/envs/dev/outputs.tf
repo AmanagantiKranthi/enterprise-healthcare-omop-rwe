@@ -27,3 +27,18 @@ output "budget_name" {
   description = "Monthly cost budget."
   value       = aws_budgets_budget.monthly.name
 }
+
+output "glue_job_name" {
+  description = "Glue job that runs one pipeline step."
+  value       = aws_glue_job.step.name
+}
+
+output "glue_job_role_arn" {
+  description = "Role the Glue job runs as."
+  value       = aws_iam_role.glue_job.arn
+}
+
+output "glue_catalog_database" {
+  description = "Glue Data Catalog database of the published tables."
+  value       = aws_glue_catalog_database.lake.name
+}

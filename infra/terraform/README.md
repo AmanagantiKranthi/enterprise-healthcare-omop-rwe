@@ -8,7 +8,7 @@ Decisions: `docs/adr/ADR-008-aws-deployment.md`. Region `ap-south-1`. Every reso
 | Path | Contents |
 | --- | --- |
 | `modules/secure_bucket/` | One private S3 bucket: ACLs disabled, public access blocked, versioning, SSE-KMS with S3 Bucket Keys, TLS-only policy, non-KMS uploads denied (switchable; off for `audit`), lifecycle |
-| `envs/dev/` | The `dev` stack. Foundation (Week 7 Task 2): KMS keys `data` and `audit`, buckets `bronze`, `silver`, `cdm`, `artifacts`, `tfstate`, `audit`, the CloudTrail trail and the monthly budget. Glue and Redshift are added in Tasks 3–4 |
+| `envs/dev/` | The `dev` stack. Foundation (Week 7 Task 2): KMS keys `data` and `audit`, buckets `bronze`, `silver`, `cdm`, `artifacts`, `tfstate`, `audit`, the CloudTrail trail and the monthly budget. `glue.tf` (Task 3): the Glue job `omop-lakehouse-dev-step` (Glue 5.1, Flex, G.1X), its role under `/omop-lakehouse/` (reads Bronze; writes Silver, CDM, artifacts) and the catalog database. Redshift follows in Task 4 |
 
 ## Who runs it
 

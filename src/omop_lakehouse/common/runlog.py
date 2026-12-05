@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import os
 import secrets
 import sys
 import time
@@ -32,7 +33,10 @@ def new_run_id() -> str:
 
 
 def git_commit(root: Path | None = None) -> str | None:
-    """HEAD commit read from .git files (the container has no git binary). None when unknown."""
+    """HEAD commit read from .git files (the container has no git binary); on AWS Glue, where the code arrives as
+    a bundle without .git, from OMOP_GIT_COMMIT. None when unknown."""
+    if os.environ.get("OMOP_GIT_COMMIT"):
+        return os.environ["OMOP_GIT_COMMIT"]
     git = (root or repo_root()) / ".git"
     try:
         head = (git / "HEAD").read_text(encoding="utf-8").strip()
