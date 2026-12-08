@@ -6,6 +6,8 @@ Commands (repository root, the deployer's AWS CLI profile):
         glue_jobs/run_step.py to the artifacts bucket
     .\\.venv\\Scripts\\python.exe scripts\\aws_glue.py upload --source mimic_iv_demo
         landing files, Bronze batches + ledger and the vocabulary snapshot; S3 checks each file's SHA-256
+    .\\.venv\\Scripts\\python.exe scripts\\aws_glue.py keymaps --schema cdm_synpuf
+        the local persistent key maps (ADR-007 CK-1) as the published maps on S3, so a Glue build keeps the IDs
     .\\.venv\\Scripts\\python.exe scripts\\aws_glue.py run --step silver --source mimic_iv_demo [--workers 2]
             [--shuffle-partitions 144] [--timeout 120]
         start the Glue job and wait; copy its evidence to docs/evidence/aws/, compare the fingerprints with the
@@ -88,6 +90,21 @@ def vocab_plan(root: Path) -> tuple[str, list[tuple[Path, str, str]], list[str]]
             for t in tables for path in sorted((vocab / t).rglob("*")) if path.is_file() and path.suffix != ".crc"]
     plan.append((vocab / "_snapshot.json", "silver", "vocab/_snapshot.json"))
     return run_id, plan, tables
+
+
+def keymap_plan(root: Path, schema: str) -> tuple[str, list[tuple[Path, str, str]], list[str]]:
+    """The local key maps of a CDM schema as published lake tables under one run label derived from their content
+    (the same maps give the same label, so a second upload changes nothing)."""
+    maps_dir = root / "data" / "omop" / schema / "_keymaps"
+    names = sorted(p.name for p in maps_dir.iterdir() if p.is_dir() and not p.name.startswith((".", "_")))
+    files = [(n, p) for n in names for p in sorted((maps_dir / n).rglob("*")) if p.is_file() and p.suffix != ".crc"]
+    digest = hashlib.sha256()
+    for name, path in files:
+        digest.update(f"{name}/{path.relative_to(maps_dir / name).as_posix()}".encode() + b"\0" + path.read_bytes())
+    label = f"local-{digest.hexdigest()[:12]}"
+    plan = [(path, "cdm", f"{schema}/_keymaps/{name}/run={label}/{path.relative_to(maps_dir / name).as_posix()}")
+            for name, path in files]
+    return label, plan, names
 
 
 def fingerprints(text: str) -> dict[str, str]:
@@ -209,6 +226,24 @@ def cmd_upload(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_keymaps(args: argparse.Namespace) -> int:
+    session, account = aws()
+    s3 = session.client("s3")
+    label, plan, names = keymap_plan(REPO_ROOT, args.schema)
+    sent = sum(put_checked(s3, bucket(account, part), key, path) for path, part, key in plan)
+    for name in names:  # published after every file is in place; the next build extends these maps
+        key = f"{args.schema}/_keymaps/{name}/_current.json"
+        try:
+            before = json.loads(s3.get_object(Bucket=bucket(account, "cdm"), Key=key)["Body"].read())["run_id"]
+        except s3.exceptions.NoSuchKey:
+            before = None
+        pointer = {"run_id": label, "previous_run_id": before if before != label else None, "published_at": now()}
+        s3.put_object(Bucket=bucket(account, "cdm"), Key=key, Body=(json.dumps(pointer) + "\n").encode())
+    size = sum(path.stat().st_size for path, _, _ in plan)
+    print(f"key maps {', '.join(names)}: {len(plan)} files, {size:,} bytes, uploaded {sent}, published as run={label}")
+    return 0
+
+
 def cmd_run(args: argparse.Namespace) -> int:
     deploy = json.loads((REPO_ROOT / "build" / "glue" / "last_deploy.json").read_text(encoding="utf-8"))
     session, account = aws()
@@ -283,6 +318,8 @@ def main(argv: list[str] | None = None) -> int:
     deploy.add_argument("--allow-dirty", action="store_true")
     upload = sub.add_parser("upload")
     upload.add_argument("--source", required=True)
+    keymaps = sub.add_parser("keymaps")
+    keymaps.add_argument("--schema", required=True)
     run = sub.add_parser("run")
     run.add_argument("--step", required=True, choices=sorted(EVIDENCE))
     run.add_argument("--source", required=True)
@@ -290,7 +327,7 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("--shuffle-partitions", type=int, help="Spark shuffle partitions (default: the code's 8)")
     run.add_argument("--timeout", type=int, help="minutes (default: the job's 60)")
     args = parser.parse_args(argv)
-    return {"deploy": cmd_deploy, "upload": cmd_upload, "run": cmd_run}[args.command](args)
+    return {"deploy": cmd_deploy, "upload": cmd_upload, "keymaps": cmd_keymaps, "run": cmd_run}[args.command](args)
 
 
 if __name__ == "__main__":

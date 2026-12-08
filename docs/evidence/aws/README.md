@@ -10,3 +10,7 @@ Written by `scripts/aws_glue.py` (ADR-008 AW-12).
   the git-ignored `logs/glue_runs/`).
 - `glue_runs.md`: every job run, failed ones included, with time, DPU-seconds, cost and the fingerprint comparison
   with the local evidence of the same step.
+
+The SynPUF OMOP run of 2026-12-08 08:21 shows 7/16 equal fingerprints: it ran before the local key maps were on S3,
+so visits and care sites got new IDs (row counts were equal in every table). The run at 08:36, after
+`scripts/aws_glue.py keymaps --schema cdm_synpuf`, is the one that counts (15/16; ADR-008 AW-12).

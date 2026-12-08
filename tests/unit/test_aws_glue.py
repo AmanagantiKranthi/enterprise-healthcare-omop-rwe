@@ -77,3 +77,16 @@ def test_fingerprints_and_compare(glue):
     assert local == {"person": "0504fc282d834351", "cdm_source": "9ed517d0f47a3bfe"}
     aws = {"person": "0504fc282d834351", "cdm_source": "0000000000000000"}
     assert glue.compare(local, aws) == (1, 2, ["cdm_source"])
+
+
+def test_keymap_plan_labels_by_content(glue, tmp_path):
+    touch(tmp_path / "data/omop/cdm_x/_keymaps/visit/part-0.parquet", "v1")
+    touch(tmp_path / "data/omop/cdm_x/_keymaps/visit/.part-0.parquet.crc")
+    touch(tmp_path / "data/omop/cdm_x/_keymaps/person/part-0.parquet", "p1")
+    label, plan, names = glue.keymap_plan(tmp_path, "cdm_x")
+    assert names == ["person", "visit"] and label.startswith("local-")
+    assert [key for _, _, key in plan] == [f"cdm_x/_keymaps/person/run={label}/part-0.parquet",
+                                          f"cdm_x/_keymaps/visit/run={label}/part-0.parquet"]
+    assert glue.keymap_plan(tmp_path, "cdm_x")[0] == label
+    touch(tmp_path / "data/omop/cdm_x/_keymaps/visit/part-0.parquet", "v2")
+    assert glue.keymap_plan(tmp_path, "cdm_x")[0] != label

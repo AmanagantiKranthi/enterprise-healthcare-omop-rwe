@@ -57,6 +57,9 @@
   extended by a drug exposure's inferred end date; no visit or dispensing date lies more than 60 days after death.
   CO-1 now uses the dispensing date (spec 1.1.0); review in `docs/quality/dqd_cdm_synpuf_review.md`.
 
+- 2026-12-08 (AWS Glue, ADR-008 AW-12): the key maps are part of the CDM's state. A build that starts without them
+  numbers care sites and visits afresh (same rows, other IDs); moving the CDM to a new platform moves the maps too.
+
 - The specs `config/mappings/cms_desynpuf_sample1/*.yaml` carry these decisions per field; the build module is
   separate from the MIMIC build but reuses its tested parts (DDL conformance, eras, publishing, atomic load).
 - Without CPT-4, procedure concept completeness will fail the DataQualityDashboard thresholds for professional
