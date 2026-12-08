@@ -13,6 +13,7 @@ Job arguments (scripts/aws_glue.py run sets them):
     --s3_prefix      bucket name prefix (omop-lakehouse-dev)
     --s3_suffix      bucket name suffix (the account ID)
     --catalog_database  Glue Data Catalog database
+    --shuffle_partitions   optional: Spark shuffle partitions (common/spark.py SPARK_SHUFFLE_PARTITIONS)
 """
 
 from __future__ import annotations
@@ -90,6 +91,12 @@ def copy_outputs(lake, job_run_id: str, started: float) -> list[str]:
     return copied
 
 
+def optional(name: str) -> str | None:
+    """An optional job argument (getResolvedOptions makes every name it is given required)."""
+    flag = f"--{name}"
+    return sys.argv[sys.argv.index(flag) + 1] if flag in sys.argv[:-1] else None
+
+
 def main() -> int:
     # JOB_RUN_ID is not asked for: getResolvedOptions always adds Glue's reserved --JOB_RUN_ID itself (asking again
     # fails with "conflicting option string") and returns it with the other values.
@@ -99,6 +106,8 @@ def main() -> int:
     unpack(args["bundle"])
     os.environ.update(OMOP_REPO_ROOT=str(ROOT), OMOP_LAKE="s3", OMOP_S3_PREFIX=args["s3_prefix"],
                       OMOP_S3_SUFFIX=args["s3_suffix"], OMOP_GIT_COMMIT=args["git_commit"])
+    if optional("shuffle_partitions"):          # the step's get_spark() reads it; a runtime setting, so it applies
+        os.environ["SPARK_SHUFFLE_PARTITIONS"] = optional("shuffle_partitions")
     module_name, extra, layer = STEPS[args["step"]]
 
     # One session for the whole job. The step's get_spark() reuses it (its local-mode settings do not apply on a

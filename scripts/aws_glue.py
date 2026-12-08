@@ -7,6 +7,7 @@ Commands (repository root, the deployer's AWS CLI profile):
     .\\.venv\\Scripts\\python.exe scripts\\aws_glue.py upload --source mimic_iv_demo
         landing files, Bronze batches + ledger and the vocabulary snapshot; S3 checks each file's SHA-256
     .\\.venv\\Scripts\\python.exe scripts\\aws_glue.py run --step silver --source mimic_iv_demo [--workers 2]
+            [--shuffle-partitions 144] [--timeout 120]
         start the Glue job and wait; copy its evidence to docs/evidence/aws/, compare the fingerprints with the
         local evidence and add the run (time, DPU-seconds, cost) to docs/evidence/aws/glue_runs.md
 
@@ -214,10 +215,13 @@ def cmd_run(args: argparse.Namespace) -> int:
     glue, s3 = session.client("glue"), session.client("s3")
     arguments = {"--step": args.step, "--source": args.source, "--bundle": deploy["bundle"],
                  "--git_commit": deploy["git_commit"]}
+    if args.shuffle_partitions:
+        arguments["--shuffle_partitions"] = str(args.shuffle_partitions)
+    overrides = {"Timeout": args.timeout} if args.timeout else {}
     for attempt in range(1, 16):
         try:
             run_id = glue.start_job_run(JobName=JOB, WorkerType="G.1X", NumberOfWorkers=args.workers,
-                                        Arguments=arguments)["JobRunId"]
+                                        Arguments=arguments, **overrides)["JobRunId"]
             break
         except glue.exceptions.ConcurrentRunsExceededException:
             # The job allows one run at a time, and Glue frees the slot a little after the previous run ends.
@@ -283,6 +287,8 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("--step", required=True, choices=sorted(EVIDENCE))
     run.add_argument("--source", required=True)
     run.add_argument("--workers", type=int, default=2)
+    run.add_argument("--shuffle-partitions", type=int, help="Spark shuffle partitions (default: the code's 8)")
+    run.add_argument("--timeout", type=int, help="minutes (default: the job's 60)")
     args = parser.parse_args(argv)
     return {"deploy": cmd_deploy, "upload": cmd_upload, "run": cmd_run}[args.command](args)
 
