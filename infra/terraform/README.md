@@ -8,7 +8,7 @@ Decisions: `docs/adr/ADR-008-aws-deployment.md`. Region `ap-south-1`. Every reso
 | Path | Contents |
 | --- | --- |
 | `modules/secure_bucket/` | One private S3 bucket: ACLs disabled, public access blocked, versioning, SSE-KMS with S3 Bucket Keys, TLS-only policy, non-KMS uploads denied (switchable; off for `audit`), lifecycle |
-| `envs/dev/` | The `dev` stack. Foundation (Week 7 Task 2): KMS keys `data` and `audit`, buckets `bronze`, `silver`, `cdm`, `artifacts`, `tfstate`, `audit`, the CloudTrail trail and the monthly budget. `glue.tf` (Task 3): the Glue job `omop-lakehouse-dev-step` (Glue 5.1, Flex, G.1X), its role under `/omop-lakehouse/` (reads Bronze; writes Silver, CDM, artifacts) and the catalog database. Redshift follows in Task 4 |
+| `envs/dev/` | The `dev` stack. Foundation (Week 7 Task 2): KMS keys `data` and `audit`, buckets `bronze`, `silver`, `cdm`, `artifacts`, `tfstate`, `audit`, the CloudTrail trail and the monthly budget. `glue.tf` (Task 3): the Glue job `omop-lakehouse-dev-step` (Glue 5.1, Flex, G.1X), its role under `/omop-lakehouse/` (reads Bronze; writes Silver, CDM, artifacts) and the catalog database. `redshift.tf` (Task 4): Redshift Serverless namespace and workgroup `omop-lakehouse-dev` (4 RPU base and maximum, private, default VPC subnets, security group without inbound rules, daily usage limit 8 RPU-hours), the admin secret managed by Redshift, and the COPY role under `/omop-lakehouse/` |
 
 ## Who runs it
 
@@ -39,6 +39,13 @@ Windows PowerShell 5.1 splits an argument such as `-backend-config=backend.tfbac
 
 `.terraform.lock.hcl` is committed (pins the provider build); `*.tfplan`, `*.tfstate` and `terraform.tfvars` are
 git-ignored.
+
+## Account prerequisite: Redshift service-linked role
+
+In an account that has never used Redshift, the first apply of `redshift.tf` can fail at the namespace with KMS
+`InvalidArnException` for `AWSServiceRoleForRedshift`: Redshift creates the role in that call but asks KMS for a grant
+before the role is visible. Apply the same plan again a few minutes later, or create the role first with
+`aws iam create-service-linked-role --aws-service-name redshift.amazonaws.com` (allowed by `PowerUserAccess`).
 
 ## State
 

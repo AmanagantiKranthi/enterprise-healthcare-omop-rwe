@@ -18,7 +18,7 @@ select = ["E", "F", "W", "I", "B", "UP", "S"]
 [tool.ruff.lint.per-file-ignores]
 # S608: these scripts build SQL from identifiers checked by _pg.check_identifier / ident() / IDENT (letters, digits,
 # underscore) or from module constants, and quote config values with literal(); nothing comes from a user at run time.
-"scripts/{apply_cdm_ddl,check_cms_sample,custom_mappings,load_reference_cdm,load_staging,load_vocabulary,mapping_rate,validate_mapping_specs,validate_reference_cdm,validate_vocabulary}.py" = ["S608"]
+"scripts/{apply_cdm_ddl,aws_redshift,check_cms_sample,custom_mappings,load_reference_cdm,load_staging,load_vocabulary,mapping_rate,validate_mapping_specs,validate_reference_cdm,validate_vocabulary}.py" = ["S608"]
 # vocab_snapshot.py, omop/build.py, quality/reconcile.py, quality/reconcile_cms.py: same pattern (identifiers checked by jdbc.check_identifier, values quoted).
 "src/omop_lakehouse/{silver/vocab_snapshot,omop/build,quality/reconcile,quality/reconcile_cms}.py" = ["S608"]
 # S603: psql, docker and java are started with argument lists (no shell); arguments are validated identifiers or paths.

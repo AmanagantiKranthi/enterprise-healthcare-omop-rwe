@@ -8,6 +8,9 @@ Written by `scripts/aws_glue.py` (ADR-008 AW-12).
   "the Parquet files stay local" and the `data/_runs/` manifest path describe the Glue driver's disk: on AWS the tables
   are in the `silver` and `cdm` buckets, and the run manifest and log are under `runs/<job run id>/_runs/` (copied to
   the git-ignored `logs/glue_runs/`).
+- `redshift_vocab.md`, `redshift_cdm_<schema>.md`, `redshift_gold[_synpuf].md`, `redshift_usage.md`: written by
+  `scripts/aws_redshift.py` (ADR-008 AW-10): rows loaded into Redshift against the Athena files and the local
+  PostgreSQL tables, the cohort and mart comparisons (aggregates compared, never shown), and the RPU-seconds charged.
 - `glue_runs.md`: every job run, failed ones included, with time, DPU-seconds, cost and the fingerprint comparison
   with the local evidence of the same step.
 

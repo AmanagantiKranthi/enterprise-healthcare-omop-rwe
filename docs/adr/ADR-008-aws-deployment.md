@@ -1,8 +1,8 @@
 # ADR-008: AWS deployment — account, identity, encryption, storage, audit and cost guardrails
 
 - Status: AW-1 to AW-9 and AW-11 Accepted (2026-12-05, delegated by the project owner: "all approvals granted, go
-  ahead"); AW-12 Accepted 2026-12-08 (both sources verified on Glue); AW-10 Proposed until Week 7 Task 4. Closes the open item of ADR-003
-  (Glue 5.1 vs 6.0).
+  ahead"); AW-12 Accepted 2026-12-08 (both sources verified on Glue); AW-10 Accepted 2026-12-08 (CDM and Gold marts verified
+  on Redshift). Closes the open item of ADR-003 (Glue 5.1 vs 6.0).
 - Deciders: project owner (delegated), mentor
 - Scope: Week 7 (Phase D). The local platform (Weeks 1–6) stays the reference; AWS runs the same code.
 
@@ -29,7 +29,7 @@
 | AW-7 | Cost guardrails | Account-wide monthly cost budget `omop-lakehouse-dev-monthly-cost`, e-mail alerts at 50 %, 80 % and 100 % of actual cost and at 100 % of forecast (no budget actions). IAM access to the Billing console activated (root, 2026-12-05) so the deployer can read Budgets and Cost Explorer. Redshift: base and maximum capacity 4 RPU and a daily RPU-hour usage limit. Glue: smallest worker count, job timeouts, one concurrent run. Show the plan and a cost estimate before every apply; `terraform destroy` at the end of Week 7 | Budgets without actions are free; an account-wide budget also catches untagged or forgotten resources; Redshift and Glue are the only services here that can cost more than a few dollars |
 | AW-8 | Data in the cloud | Allowed: MIMIC-IV Demo raw files and its CDM; DE-SynPUF Sample 1 raw files and its CDM; the vocabulary tables of the Athena bundle (the snapshot the builds read), in the private `silver` and `cdm` buckets only. Not allowed: full MIMIC-IV (no credentialed access, ADR-002), CPT-4 (no UMLS licence), any public bucket or share. Exported reports keep the small-cell suppression of ADR-006 | Open-access and synthetic data only; vocabulary content stays private to the account that downloaded it |
 | AW-9 | Glue version | AWS Glue 5.1 (Spark 3.5.6, Python 3.11, Scala 2.12, Java 17), Flex execution class for batch jobs | It is the runtime of the local Docker image (ADR-003), so the tested code is the deployed code. Glue 6.0 (Spark 4.1.1, Python 3.13, Scala 2.13) costs 30 % less per DPU-hour (Mumbai: 0.308 vs 0.44; Glue 5.x Flex: 0.29) and Glue 6.1 runs Spark 4.1.3 and Python 3.14, but Spark 4 changes behaviour; moving needs a Spark 4.1 local image and the golden and reconciliation tests first (follow-up) |
-| AW-10 | Gold warehouse (Proposed) | Amazon Redshift Serverless, base capacity 4 RPU, namespace encrypted with the data key, admin password managed by AWS Secrets Manager (no password in Terraform state), `COPY` from the `cdm` bucket's Parquet through a role under `/omop-lakehouse/`; network placement decided in Task 4 after inspecting the account's VPCs | Pay per second of query time; the 4-RPU minimum keeps a demo warehouse cheap |
+| AW-10 | Gold warehouse | Amazon Redshift Serverless (`redshift.tf`): namespace `omop-lakehouse-dev`, database `omop`, encrypted with the data key; admin password managed by Redshift in AWS Secrets Manager, encrypted with the data key (no password in Terraform state or in scripts); workgroup with base and maximum capacity 4 RPU, not publicly accessible, in the account's default VPC subnets (three AZs, looked up by Terraform, no IDs committed) with its own security group without inbound rules, no enhanced VPC routing; daily usage limit of 8 RPU-hours (USD 3.42) that turns user queries off; connection and user logs to CloudWatch Logs. Access only through the Redshift Data API with the admin secret. `COPY` through the namespace's default role `/omop-lakehouse/omop-lakehouse-dev-redshift-copy` (read `cdm` and `silver`, decrypt with the data key). Contents (`scripts/aws_redshift.py`): the vocabulary tables the Gold SQL reads (`concept`, `concept_ancestor`, and `vocabulary` for the release) from the Athena files, every CDM table the Glue build published, the T2DM cohort and the Gold marts; tables from the official OHDSI Redshift DDL and primary keys | Pay per second of query time; the 4-RPU minimum keeps a demo warehouse cheap; the Data API needs no network path into the VPC, so nothing listens on the internet |
 | AW-11 | Naming and tags | Prefix `omop-lakehouse-dev-`; tags `Project`, `Environment`, `ManagedBy`, `Repository` on everything, `Layer` and `DataClassification` on buckets. Resources without the prefix are never imported, changed or deleted | The account holds other work; the prefix and tags make ownership and cost attribution clear |
 | AW-12 | Pipeline on Glue | Bronze ingestion stays the tested local job (zip archives, SHA-256 against the download manifests, ledger); its outputs (landing files as published, Bronze Parquet, `_ledger.jsonl`, manifests) and the vocabulary snapshot (Parquet + `_snapshot.json`) are uploaded to S3 with SHA-256 checks. Silver and OMOP run as Glue 5.1 Flex jobs with `--skip-database`. One module `common/storage.py` gives the jobs a local or an `s3://` root per layer; locally it keeps today's folder-rename publish. On S3 a run writes `<table>/run=<run id>/`, then one `_current.json` pointer per table (a single PUT) names the published run and the Glue Data Catalog table location follows it; the previous run is kept for rollback. Code and `config/` ship as `--extra-py-files` / `--extra-files`; evidence and run manifests go to `artifacts/runs/<run id>/` and are downloaded into `docs/evidence/` | S3 has no rename, so the local swap cannot be atomic there; a pointer written last is. Moving only the transformation layers keeps the change to working code small, and the local rebuild must give the same fingerprints before and after the refactor. Done when the S3 output's fingerprints equal the local Parquet per table (MIMIC demo first, then SynPUF Sample 1) |
 
@@ -142,6 +142,28 @@ Glue 6.0 standard, so the price does not argue for an early Spark 4 migration (A
   CK-1 never reuses an ID, so the local IDs cannot be recomputed from the data alone. Key maps are state: a new
   platform starts from the existing maps (`scripts/aws_glue.py keymaps`). With them the rerun gave 15/16
   (`cdm_source` differs by design). Glue charges for Week 7 so far: USD 1.83, failed and repeated runs included.
+- AW-10, Redshift (2026-12-08): the first `CreateNamespace` failed with KMS `InvalidArnException` for
+  `AWSServiceRoleForRedshift`: the call created the Redshift service-linked role (the account's first Redshift
+  resource) and asked KMS for a grant on the data key for the managed secret before the new role was visible. The same
+  plan applied a few minutes later. A new account: create the role first
+  (`aws iam create-service-linked-role --aws-service-name redshift.amazonaws.com`) or apply again.
+- AW-10, loads (2026-12-08, `docs/evidence/aws/redshift_*.md`): vocabulary 3 tables, Redshift rows = data lines of the
+  Athena files (`concept_ancestor` 82,386,198 rows in 14 s from 17 gzip parts through a manifest); no value longer than
+  its Redshift VARCHAR (Redshift counts bytes, PostgreSQL characters). CDM: 12 MIMIC and 16 SynPUF tables, Redshift
+  rows = local PostgreSQL rows in every table. The Parquet keeps the PostgreSQL DDL's NUMERIC columns as
+  decimal(38,10) and the official Redshift DDL declares them FLOAT; instead of relying on COPY to convert, the four
+  tables with such columns load through a NUMERIC(38,10) staging table and an INSERT. Foreign keys are not created
+  (informational in Redshift, and they would name vocabulary tables that are not loaded). Not loaded:
+  `concept_relationship`, `concept_synonym`, `drug_strength` and the small vocabulary tables; the Gold SQL does not
+  read them.
+- AW-10, Gold (2026-12-08): the T2DM cohort generated on Redshift with the project's second implementation
+  (`sql/cohorts/t2dm_check.sql`) equals the WebAPI generation in PostgreSQL on 9/9 aggregates, and the Redshift mart
+  (`sql/gold/rwe_t2dm_redshift.sql`, a dialect port of `sql/gold/rwe_t2dm.sql`) equals the PostgreSQL mart on 81/81
+  column aggregates, on both sources (29 and 67,667 persons; SynPUF mart 39 s at 4 RPU). Follow-up: WebAPI's own
+  cohort SQL translated by SqlRender for Redshift, through a WebAPI source on Redshift.
+- AW-10, cost (2026-12-08): `SYS_SERVERLESS_USAGE` reports 2,880 RPU-seconds (0.80 RPU-hours, USD 0.34) for all
+  loads and both marts, against the estimate of about USD 3.40; plus the secret (USD 0.40 per month, prorated) and
+  managed storage.
 - Budget alert e-mail: AWS Budgets requires recipients added on or after 2026-09-30 to verify their address before
   alerts are delivered. The recipient was verified on 2026-12-05 (Budgets console: "1/1 email verified", 4 alerts).
   The account also holds an older budget `AWS-Lakehouse-Monthly-Limit` (USD 5) that this project does not manage.
@@ -155,7 +177,11 @@ Glue 6.0 standard, so the price does not argue for an early Spark 4 migration (A
   https://docs.aws.amazon.com/glue/latest/dg/migrating-version-61.html
 - Redshift Serverless 4-RPU minimum (Mumbai among the regions):
   https://aws.amazon.com/about-aws/whats-new/2025/06/amazon-redshift-serverless-4-rpu-capacity-option
-- Usage limits: https://docs.aws.amazon.com/redshift/latest/mgmt/serverless-billing-on-demand.html
+- Usage limits and max capacity: https://docs.aws.amazon.com/redshift/latest/mgmt/serverless-billing-on-demand.html;
+  base capacity values: https://docs.aws.amazon.com/redshift/latest/mgmt/serverless-capacity.html
+- COPY from Parquet (column order, manifests): https://docs.aws.amazon.com/redshift/latest/dg/copy-usage_notes-copy-from-columnar.html
+- IAM role trust for Redshift Serverless (both service principals):
+  https://docs.aws.amazon.com/redshift/latest/mgmt/serverless-security-other-services.html
 - Pricing: https://aws.amazon.com/kms/pricing/, https://aws.amazon.com/cloudtrail/pricing/,
   https://aws.amazon.com/aws-cost-management/aws-budgets/pricing
 - Billing console access for IAM: https://docs.aws.amazon.com/awsaccountbilling/latest/aboutv2/control-access-billing.html

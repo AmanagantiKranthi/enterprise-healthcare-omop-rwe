@@ -42,3 +42,13 @@ output "glue_catalog_database" {
   description = "Glue Data Catalog database of the published tables."
   value       = aws_glue_catalog_database.lake.name
 }
+
+output "redshift_workgroup" {
+  description = "Redshift Serverless workgroup (Data API target)."
+  value       = aws_redshiftserverless_workgroup.gold.workgroup_name
+}
+
+output "redshift_admin_secret_arn" {
+  description = "Secrets Manager secret of the admin user, managed by Redshift."
+  value       = aws_redshiftserverless_namespace.gold.admin_password_secret_arn
+}
