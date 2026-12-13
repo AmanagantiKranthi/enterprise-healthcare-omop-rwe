@@ -1,0 +1,75 @@
+# Source-to-target mapping (STM), delta spec: MIMIC-IV Demo on FHIR 2.1.0 -> OMOP CDM 5.4 MEASUREMENT
+# Every rule of the base spec (based_on) applies unless fhir_changes says otherwise. Inputs of the base spec
+# that the FHIR Silver tables do not have (hcpcsevents, drgcodes, pharmacy, and the admissions columns
+# insurance, language, marital_status, admission_type, deathtime) add no rows and no values here.
+spec: measurement
+source: mimic_iv_fhir_demo
+status: implemented                 # draft -> reviewed -> implemented -> tested
+version: 1.0.0
+based_on: {spec: mimic_iv_demo/measurement.yaml, version: 1.0.0}
+review:
+  reviewed_by: "mentor, under the project owner's delegation (Week 8, owner: mottam work nuvve cheyyi)"
+  reviewed_on: "2026-12-13"
+  approved_decisions: [FH-EV1, FH-M1]
+  basis: >-
+    Concept matching, routing by domain (EV-2) and dates follow the base spec for the sources FHIR Silver has
+    (labevents, diagnoses_icd, procedures_icd). Base decisions apply unless listed below.
+target: {cdm_version: "5.4", schema: cdm_mimic_fhir, table: measurement}
+source_tables:                      # Silver mimic_iv_fhir_demo (config/lakehouse/silver.yaml)
+  labevents: [labevent_id, subject_id, hadm_id, itemid, charttime, value, value_from_note, valuenum, comparator,
+              valueuom, ref_range_lower, ref_range_upper, resource_id]
+  diagnoses_icd: [subject_id, hadm_id, icd_code, icd_version, resource_id]
+  procedures_icd: [subject_id, hadm_id, chartdate, icd_code, icd_version, resource_id]
+references:
+  - "PhysioNet MIMIC-IV Clinical Database Demo on FHIR 2.1.0 (Aug. 27, 2025), DOI 10.13026/vphg-y548"
+  - "Profiling against the MIMIC-IV Demo CSV files, 2026-12-13: config/lakehouse/silver.yaml (mimic_iv_fhir_demo)"
+domain: Measurement
+fhir_changes:                       # field: base rule -> FHIR rule (decision)
+  measurement_id:
+    decision: FH-EV1
+    rule: >-
+      EV-1 order with the keys of decision FH-EV1.
+  operator_concept_id, value_source_value:
+    decision: FH-M1
+    rule: >-
+      labevents.value is the FHIR valueString, or the comparator and number of valueQuantity (e.g. '>100'); the
+      base operator lookup applies to it. A valueString that is a copy of the lab comment (equal to a note text) is
+      not a value: Silver sets value NULL (value_from_note = 1, rule LAB-W4).
+concepts:
+  type_by_source:
+    labevents: {concept_id: 32856, domain: Type Concept, name_hint: Lab}
+    diagnoses_icd: {concept_id: 32821, domain: Type Concept, name_hint: EHR billing record}
+    procedures_icd: {concept_id: 32821, domain: Type Concept, name_hint: EHR billing record}
+custom_maps: {lab_item: mimiciv_meas_lab_loinc, unit: mimiciv_meas_unit}
+lookups:
+  operator:
+    source: labevents.value
+    match: prefix
+    values:
+    - {source_value: <=, concept_id: 4171754, domain: Meas Value Operator, name_hint: <=}
+    - {source_value: '>=', concept_id: 4171755, domain: Meas Value Operator, name_hint: '>='}
+    - {source_value: <, concept_id: 4171756, domain: Meas Value Operator, name_hint: <}
+    - {source_value: '>', concept_id: 4172704, domain: Meas Value Operator, name_hint: '>'}
+    - {source_value: '=', concept_id: 4172703, domain: Meas Value Operator, name_hint: '='}
+    otherwise: 0
+decisions:
+  - id: FH-EV1
+    topic: event IDs without seq_num and drug_type
+    choice: >-
+      Source rank and keys of decision EV-1, with the FHIR columns: diagnoses_icd 1 and procedures_icd 2 (hadm_id, n,
+      icd_version ':' icd_code), where n is the occurrence number of the same code in the stay ordered by the FHIR resource
+      id; labevents 4 (labevent_id, 0, ''); prescriptions 5 (pharmacy_id, ingredient_seq, drug).
+    why: >-
+      FHIR has no seq_num and no drug_type. The keys must be unique and give the same IDs for the same input; the resource
+      id is stable across runs of the same FHIR release, and ingredient_seq numbers the medications of a pharmacy order.
+  - id: FH-M1
+    topic: lab value text
+    choice: >-
+      value = valueString, else comparator || number; NULL when valueString equals a note text (Silver).
+    why: >-
+      MIMIC keeps a censored result as text ('>100') with valuenum NULL; Silver rebuilds that text from FHIR, so the
+      base operator lookup and value_source_value rules apply unchanged. When MIMIC has no value, the converter copies
+      the lab comment (free text) into valueString as well as note; on 2026-12-13 that was 9,586 rows, 853 of them
+      longer than value_source_value's varchar(50), which the OMOP NOT NULL / varchar gate caught (run
+      20261213T094954Z-0afdcb3c, nothing published). A comment is not a result, so it is not carried as the value;
+      the 10 rows whose CSV value equals their comment lose the value text (counted).

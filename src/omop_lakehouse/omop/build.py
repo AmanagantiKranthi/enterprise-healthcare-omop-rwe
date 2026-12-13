@@ -71,10 +71,16 @@ class BuildError(RuntimeError):
     """A gate failed; nothing is published."""
 
 
+def silver_tables(source: str) -> tuple[str, ...]:
+    """The Silver tables the build of a source reads (FHIR has fewer, omop/fhir_cdm.py)."""
+    from omop_lakehouse.omop import fhir_cdm  # imported here: fhir_cdm builds on this module
+    return fhir_cdm.SILVER_TABLES if source in fhir_cdm.SOURCES else SILVER_TABLES
+
+
 def read_inputs(spark: SparkSession, source: str) -> tuple[dict[str, DataFrame], dict[str, Any]]:
     frames: dict[str, DataFrame] = {}
     lineage: dict[str, Any] = {"silver": {}}
-    for table in SILVER_TABLES:
+    for table in silver_tables(source):
         path = lake.published("silver", source, table)
         if path is None or not lake.exists(lake.join(path, "_lineage.json")):
             raise BuildError(f"Silver table {table!r} not found (run omop_lakehouse.silver.build first)")
@@ -181,7 +187,7 @@ def event_metrics(mapped: DataFrame, silver: dict[str, DataFrame], vocab: dict[s
     return {
         "matrix": matrix,
         "source_rows": {t: silver[t].count() for t in ("diagnoses_icd", "procedures_icd", "hcpcsevents", "labevents",
-                                                       "prescriptions", "drgcodes")},
+                                                       "prescriptions", "drgcodes") if t in silver},
         "not_written_reasons": dict(routing["not_written"]),
         "unexpected_domain_rows": sum(n for doms in matrix.values() for dom, n in doms.items() if dom not in known),
         "condition_rows_outside_diagnoses": sum(doms.get("Condition", 0) for src, doms in matrix.items()
@@ -386,6 +392,9 @@ def write_evidence(schema: str, run: RunContext, result: dict[str, Any]) -> Path
         lines += [f"| {v} | {x['rows']:,} | {x['source_concept']:,} ({pct(x['source_concept'], x['rows'])}) |"
                   for v, x in sorted(r["by_vocabulary"].items(), key=lambda kv: str(kv[0]))]
         lines += event_evidence(metrics["events"])
+        if metrics.get("fhir"):
+            from omop_lakehouse.omop import fhir_cdm
+            lines += fhir_cdm.evidence_lines(metrics["fhir"])
         lines += ["", "## Lookup coverage", "", "| Lookup | Source values not covered by the spec |",
                   "| --- | ---: |"]
         lines += [f"| {name} | {len(values)} |" for name, values in metrics["uncovered"].items()]
@@ -440,7 +449,9 @@ def run_build(spark: SparkSession, source: str, *, skip_database: bool = False,
             result["lineage"] = lineage
             record["outputs"] = lineage
         with run.step("transforms") as record:
-            schema, tables, metrics = build_tables(spark, source, inputs, lineage, run)
+            from omop_lakehouse.omop import fhir_cdm
+            builder = fhir_cdm.build_tables if source in fhir_cdm.SOURCES else build_tables
+            schema, tables, metrics = builder(spark, source, inputs, lineage, run)
             result["metrics"] = metrics
             record["metrics"] = {"routing": metrics["routing"], "events": metrics["events"]}
         with run.step("gates") as record:

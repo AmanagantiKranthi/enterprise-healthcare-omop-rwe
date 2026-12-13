@@ -115,6 +115,9 @@ def resources():
                 valueQuantity={"value": 1.10, "unit": "mg/dL", "system": f"{NS}/CodeSystem/mimic-units"},
                 referenceRange=[{"low": {"value": 0.5}, "high": {"value": 1.2}}]),
             lab("o2", 2, "pa", None, "2180-05-07T06:00:00-04:00", valueString="NEG"),
+            # no MIMIC value: the converter copies the lab comment into valueString and note
+            lab("o5", 5, "pa", None, "2180-05-07T06:30:00-04:00", valueString="Specimen hemolyzed, test repeated",
+                note=[{"text": "Specimen hemolyzed, test repeated"}]),
             lab("o3", 3, "pb", "eb", "2180-12-01T06:00:00-05:00", valueQuantity={"value": 100, "comparator": ">"})],
         "MimicMedication": [medication("m1", "Heparin", "63323026201"), medication("m2", "Sodium Chloride 0.9%",
                                                                                      "00338004904"),
@@ -183,7 +186,7 @@ def test_all_tables_pass_with_local_times_and_resolved_references(spark, repo):
     results, _ = run_all(spark, repo)
     assert {t: (r["status"], r["silver_rows"], r["quarantine_rows"]) for t, r in results.items()} == {
         "patients": ("PASS", 2, 0), "admissions": ("PASS", 2, 0), "diagnoses_icd": ("PASS", 3, 0),
-        "procedures_icd": ("PASS", 1, 0), "labevents": ("PASS", 3, 0), "prescriptions": ("PASS", 3, 0)}
+        "procedures_icd": ("PASS", 1, 0), "labevents": ("PASS", 4, 0), "prescriptions": ("PASS", 3, 0)}
     pats = {r["subject_id"]: r for r in table(spark, repo, "patients")}
     assert (pats[10001]["gender"], str(pats[10001]["birth_date"]), str(pats[10001]["dod"])) == (
         "F", "2100-03-04", "2181-01-02")
@@ -202,11 +205,14 @@ def test_all_tables_pass_with_local_times_and_resolved_references(spark, repo):
 
 
 def test_lab_values_follow_mimic_semantics(spark, repo):
-    run_all(spark, repo)
+    results, _ = run_all(spark, repo)
+    assert results["labevents"]["warnings"].get("LAB-W4") == 1
     labs = {r["labevent_id"]: r for r in table(spark, repo, "labevents")}
     assert (labs[1]["value"], labs[1]["valuenum"], labs[1]["valueuom"]) == ("1.1", 1.1, "mg/dL")
     assert (labs[1]["ref_range_lower"], labs[1]["ref_range_upper"], labs[1]["priority"]) == (0.5, 1.2, "ROUTINE")
-    assert (labs[2]["value"], labs[2]["valuenum"], labs[2]["hadm_id"]) == ("NEG", None, None)
+    assert (labs[2]["value"], labs[2]["valuenum"], labs[2]["hadm_id"], labs[2]["value_from_note"]) == (
+        "NEG", None, None, 0)
+    assert (labs[5]["value"], labs[5]["value_from_note"]) == (None, 1)        # the comment is not a result
     assert (labs[3]["value"], labs[3]["valuenum"], labs[3]["comparator"]) == (">100", None, ">")
     assert str(labs[3]["charttime"]) == "2180-12-01 06:00:00"
 
@@ -232,6 +238,7 @@ def test_prescriptions_expand_mixes_and_leave_out_poe_orders(spark, repo):
     rx = table(spark, repo, "prescriptions")[0]
     assert (str(rx["starttime"]), str(rx["stoptime"]), rx["route"]) == ("2180-05-06 22:00:00", "2180-05-08 10:00:00",
                                                                         "IV")
+    assert str(rx["authored_on"]) == "2180-05-06 20:00:00"
 
 
 def test_unresolved_reference_and_unknown_code_system_are_quarantined(spark, repo):

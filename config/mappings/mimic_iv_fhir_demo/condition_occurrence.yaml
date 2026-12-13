@@ -1,0 +1,55 @@
+# Source-to-target mapping (STM), delta spec: MIMIC-IV Demo on FHIR 2.1.0 -> OMOP CDM 5.4 CONDITION_OCCURRENCE
+# Every rule of the base spec (based_on) applies unless fhir_changes says otherwise. Inputs of the base spec
+# that the FHIR Silver tables do not have (hcpcsevents, drgcodes, pharmacy, and the admissions columns
+# insurance, language, marital_status, admission_type, deathtime) add no rows and no values here.
+spec: condition_occurrence
+source: mimic_iv_fhir_demo
+status: implemented                 # draft -> reviewed -> implemented -> tested
+version: 1.0.0
+based_on: {spec: mimic_iv_demo/condition_occurrence.yaml, version: 1.0.1}
+review:
+  reviewed_by: "mentor, under the project owner's delegation (Week 8, owner: mottam work nuvve cheyyi)"
+  reviewed_on: "2026-12-13"
+  approved_decisions: [FH-C1, FH-C2]
+  basis: >-
+    Concept matching, routing and dates follow the base spec (C-2 dates by the visit). On 2026-12-13 the FHIR Condition
+    resources and the CSV diagnoses_icd were equal multisets of (hadm_id, subject_id, icd_code, icd_version).
+target: {cdm_version: "5.4", schema: cdm_mimic_fhir, table: condition_occurrence}
+source_tables:                      # Silver mimic_iv_fhir_demo (config/lakehouse/silver.yaml)
+  diagnoses_icd: [subject_id, hadm_id, icd_code, icd_version, resource_id]
+  admissions: [subject_id, hadm_id, admittime, dischtime, encounter_class, priority, admission_location,
+               discharge_location, edregtime, edouttime, resource_id]
+references:
+  - "PhysioNet MIMIC-IV Clinical Database Demo on FHIR 2.1.0 (Aug. 27, 2025), DOI 10.13026/vphg-y548"
+  - "Profiling against the MIMIC-IV Demo CSV files, 2026-12-13: config/lakehouse/silver.yaml (mimic_iv_fhir_demo)"
+grain: one row per Silver diagnoses_icd row (FHIR Condition) and standard target in the Condition domain
+fhir_changes:                       # field: base rule -> FHIR rule (decision)
+  condition_status_concept_id:
+    decision: FH-C1
+    rule: >-
+      0. Base: lookup on seq_num (1 primary, else secondary).
+  condition_status_source_value:
+    decision: FH-C1
+    rule: >-
+      NULL. Base: seq_num.
+  condition_occurrence_id:
+    decision: FH-C2
+    rule: >-
+      ROW_NUMBER() OVER (ORDER BY hadm_id, icd_version, icd_code, condition_concept_id, resource_id). Base: ... seq_num ...
+fields:
+  condition_type_concept_id:
+    rule: constant
+    concept: {concept_id: 32821, domain: Type Concept, name_hint: EHR billing record}
+decisions:
+  - id: FH-C1
+    topic: condition status
+    choice: >-
+      condition_status_concept_id = 0 for every row.
+    why: >-
+      FHIR Condition carries no diagnosis priority (MIMIC seq_num). Recording every diagnosis as secondary, or the first by resource order as primary, would invent a fact.
+  - id: FH-C2
+    topic: condition_occurrence_id
+    choice: >-
+      The base sort with resource_id instead of seq_num.
+    why: >-
+      The same ICD code can occur twice in one stay; the FHIR resource id makes the sort keys unique.

@@ -66,10 +66,10 @@ SCHEMAS = {
         f"struct<identifier:{IDENTIFIER},subject:{REFERENCE},encounter:{REFERENCE},code:struct<coding:{CODING}>,"
         f"effectiveDateTime:string,issued:string,status:string,valueQuantity:{QUANTITY},valueString:string,"
         "referenceRange:array<struct<low:struct<value:string>,high:struct<value:string>>>,"
-        "extension:array<struct<url:string,valueString:string>>>"),
+        "extension:array<struct<url:string,valueString:string>>,note:array<struct<text:string>>>"),
     "mimic_medication_request": (
         f"struct<identifier:{IDENTIFIER},subject:{REFERENCE},encounter:{REFERENCE},medicationReference:{REFERENCE},"
-        "status:string,dispenseRequest:struct<validityPeriod:struct<start:string,end:string>>,"
+        "status:string,authoredOn:string,dispenseRequest:struct<validityPeriod:struct<start:string,end:string>>,"
         f"dosageInstruction:array<struct<route:struct<coding:{CODING}>>>>"),
     "mimic_medication": f"struct<identifier:{IDENTIFIER}>",
     "mimic_medication_mix": "struct<ingredient:array<struct<itemReference:struct<reference:string>>>>",
@@ -246,7 +246,13 @@ def labevents(ctx: Context) -> tuple[DataFrame, dict[str, int]]:
     rng = first(F.col("r.referenceRange"))
     # MIMIC keeps a censored result such as ">100" as text with valuenum NULL; FHIR splits it into comparator and
     # value. Silver follows MIMIC (valuenum only for an uncensored number) and keeps the comparator.
-    value = F.coalesce(F.col("r.valueString"), F.concat(F.coalesce(q["comparator"], F.lit("")), q["value"]))
+    # When MIMIC has no value, the converter copies the lab comment into valueString as well as into note: a
+    # valueString equal to a note text is that copy, not a result, so value is NULL and value_from_note = 1
+    # (2026-12-13: 9,586 such rows, all with an empty CSV value; 10 rows whose CSV value equals its comment lose the
+    # value text; counted by Silver rule LAB-W4).
+    from_note = F.coalesce(F.exists(F.col("r.note"), lambda n: n["text"] == F.col("r.valueString")), F.lit(False))
+    value = F.when(from_note, F.lit(None)).otherwise(
+        F.coalesce(F.col("r.valueString"), F.concat(F.coalesce(q["comparator"], F.lit("")), q["value"])))
     return finish(df, {
         "labevent_id": identifier("r", "observation-labevents"),
         "subject_id": F.col("subject_id"),
@@ -255,6 +261,7 @@ def labevents(ctx: Context) -> tuple[DataFrame, dict[str, int]]:
         "charttime": local_datetime(F.col("r.effectiveDateTime")),
         "storetime": local_datetime(F.col("r.issued")),
         "value": value,
+        "value_from_note": F.when(from_note, F.lit(1)).otherwise(F.lit(0)),
         "valuenum": F.when(q["comparator"].isNull(), q["value"]),
         "comparator": q["comparator"],
         "valueuom": q["unit"],
@@ -301,6 +308,7 @@ def prescriptions(ctx: Context) -> tuple[DataFrame, dict[str, int]]:
         "ingredient_seq": F.col("ingredient_seq"),
         "starttime": local_datetime(F.col("r.dispenseRequest.validityPeriod.start")),
         "stoptime": local_datetime(F.col("r.dispenseRequest.validityPeriod.end")),
+        "authored_on": local_datetime(F.col("r.authoredOn")),
         "drug": F.col("drug"),
         "ndc": F.col("ndc"),
         "formulary_drug_cd": F.col("formulary_drug_cd"),

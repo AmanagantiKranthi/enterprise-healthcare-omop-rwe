@@ -1,0 +1,43 @@
+# Source-to-target mapping (STM), delta spec: MIMIC-IV Demo on FHIR 2.1.0 -> OMOP CDM 5.4 CDM_SOURCE
+# Every rule of the base spec (based_on) applies unless fhir_changes says otherwise. Inputs of the base spec
+# that the FHIR Silver tables do not have (hcpcsevents, drgcodes, pharmacy, and the admissions columns
+# insurance, language, marital_status, admission_type, deathtime) add no rows and no values here.
+spec: cdm_source
+source: mimic_iv_fhir_demo
+status: implemented                 # draft -> reviewed -> implemented -> tested
+version: 1.0.0
+based_on: {spec: mimic_iv_demo/cdm_source.yaml, version: 1.0.0}
+review:
+  reviewed_by: "mentor, under the project owner's delegation (Week 8, owner: mottam work nuvve cheyyi)"
+  reviewed_on: "2026-12-13"
+  approved_decisions: [CS-1, CS-2, CS-3]
+  basis: >-
+    Base decisions CS-1 to CS-3 apply; the literals name the FHIR source (publication date from the PhysioNet page,
+    read 2026-12-13).
+target: {cdm_version: "5.4", schema: cdm_mimic_fhir, table: cdm_source}
+references:
+  - "PhysioNet MIMIC-IV Clinical Database Demo on FHIR 2.1.0 (Aug. 27, 2025), DOI 10.13026/vphg-y548"
+  - "Profiling against the MIMIC-IV Demo CSV files, 2026-12-13: config/lakehouse/silver.yaml (mimic_iv_fhir_demo)"
+fhir_changes:                       # field: base rule -> FHIR rule (decision)
+  cdm_source_name, cdm_source_abbreviation, source_description, source_documentation_reference, source_release_date:
+    decision: CS-3
+    rule: >-
+      The FHIR release's literals (fields below).
+fields:
+  cdm_source_name: {rule: '''MIMIC-IV Clinical Database Demo on FHIR 2.1.0'' (source_registry title + version)'}
+  cdm_source_abbreviation: {rule: '''MIMIC-IV-FHIR-Demo-2.1.0'' (24 of 25 characters)'}
+  cdm_holder: {rule: '''AmanagantiKranthi (enterprise-healthcare-omop-rwe)'' (decision CS-1)'}
+  source_description: {rule: '''MIMIC-IV Clinical Database Demo on FHIR 2.1.0 (PhysioNet, ODbL-1.0): the 100 patients of
+      the MIMIC-IV Demo as FHIR R4 resources (NDJSON). Dates are shifted into the future by the source (years 2100-2200).
+      Hospital data only; the observation period spans the first to the last encounter. Built for comparison with cdm_mimic
+      (the same patients from the CSV files).'''}
+  source_documentation_reference: {rule: '''https://physionet.org/content/mimic-iv-fhir-demo/2.1.0/'' (DOI 10.13026/vphg-y548)'}
+  cdm_etl_reference: {rule: '''https://github.com/AmanagantiKranthi/enterprise-healthcare-omop-rwe @ '' || git commit of
+      the run (CS-2)'}
+  source_release_date: {rule: DATE '2025-08-27' (PhysioNet publication date of version 2.1.0) (decision CS-3)}
+  cdm_release_date: {rule: UTC date of the ETL run that wrote the CDM (decision CS-3)}
+  cdm_version: {rule: '''5.4'''}
+  cdm_version_concept_id:
+    rule: constant
+    concept: {concept_id: 756265, domain: Metadata, name_hint: OMOP CDM Version 5.4.0}
+  vocabulary_version: {rule: 'vocabulary release from the vocabulary snapshot (vocabulary ''None'' row, v5.0 29-AUG-26)'}

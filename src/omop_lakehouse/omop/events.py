@@ -301,6 +301,8 @@ def ambiguous_codes(silver: dict[str, DataFrame], vocab: dict[str, DataFrame], r
     tables = {"procedures": "procedures_icd", "hcpcs": "hcpcsevents", "prescriptions": "prescriptions"}
     found = {}
     for name, table in tables.items():
+        if table not in silver or name not in rules:              # a source without this table (FHIR: hcpcsevents)
+            continue
         mapped = map_codes(silver[table], rules[name], vocab["concept_source"], vocab["maps_to"])
         found[name] = mapped.where(F.col("_n") > 1).select("_vocabulary_id", "_code").distinct().count()
     ucum = vocab["concept_unit"].where((F.col("standard_concept") == "S") & F.col("invalid_reason").isNull())

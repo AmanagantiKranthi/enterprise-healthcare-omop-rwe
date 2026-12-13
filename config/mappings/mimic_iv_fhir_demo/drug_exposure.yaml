@@ -1,0 +1,86 @@
+# Source-to-target mapping (STM), delta spec: MIMIC-IV Demo on FHIR 2.1.0 -> OMOP CDM 5.4 DRUG_EXPOSURE
+# Every rule of the base spec (based_on) applies unless fhir_changes says otherwise. Inputs of the base spec
+# that the FHIR Silver tables do not have (hcpcsevents, drgcodes, pharmacy, and the admissions columns
+# insurance, language, marital_status, admission_type, deathtime) add no rows and no values here.
+spec: drug_exposure
+source: mimic_iv_fhir_demo
+status: implemented                 # draft -> reviewed -> implemented -> tested
+version: 1.0.0
+based_on: {spec: mimic_iv_demo/drug_exposure.yaml, version: 1.0.0}
+review:
+  reviewed_by: "mentor, under the project owner's delegation (Week 8, owner: mottam work nuvve cheyyi)"
+  reviewed_on: "2026-12-13"
+  approved_decisions: [FH-EV1, FH-D1, FH-D2, FH-D3]
+  basis: >-
+    NDC 'Maps to' first, then the reviewed drug-label custom map, then 0 (base DR-1); route by the custom route map. On
+    2026-12-13 FHIR Silver prescriptions had 18,087 rows, as the CSV, of which 767 have no start (RX-W2).
+target: {cdm_version: "5.4", schema: cdm_mimic_fhir, table: drug_exposure}
+source_tables:                      # Silver mimic_iv_fhir_demo (config/lakehouse/silver.yaml)
+  prescriptions: [subject_id, hadm_id, pharmacy_id, ingredient_seq, starttime, stoptime, authored_on, drug, ndc,
+                  route, resource_id]
+  procedures_icd: [subject_id, hadm_id, chartdate, icd_code, icd_version, resource_id]
+  diagnoses_icd: [subject_id, hadm_id, icd_code, icd_version, resource_id]
+references:
+  - "PhysioNet MIMIC-IV Clinical Database Demo on FHIR 2.1.0 (Aug. 27, 2025), DOI 10.13026/vphg-y548"
+  - "Profiling against the MIMIC-IV Demo CSV files, 2026-12-13: config/lakehouse/silver.yaml (mimic_iv_fhir_demo)"
+domain: Drug
+fhir_changes:                       # field: base rule -> FHIR rule (decision)
+  drug_exposure_start_date, _datetime:
+    decision: FH-D1
+    rule: >-
+      prescriptions.starttime, else prescriptions.authored_on. Base: starttime.
+  drug_exposure_end_date, _datetime:
+    decision: FH-D1
+    rule: >-
+      stoptime when >= the start, else the start. Same as base.
+  drug_concept_id (label map):
+    decision: FH-D2
+    rule: >-
+      The label is prescriptions.drug alone. Base: drug (or pharmacy.medication for containers) and prod_strength.
+  quantity, dose_unit_source_value:
+    decision: FH-D3
+    rule: >-
+      NULL. Base: form_val_disp, form_unit_disp.
+  drug_exposure_id:
+    decision: FH-EV1
+    rule: >-
+      EV-1 order with the keys of decision FH-EV1.
+concepts:
+  type_by_source:
+    prescriptions: {concept_id: 32838, domain: Type Concept, name_hint: EHR prescription}
+    procedures_icd: {concept_id: 32821, domain: Type Concept, name_hint: EHR billing record}
+    diagnoses_icd: {concept_id: 32821, domain: Type Concept, name_hint: EHR billing record}
+custom_maps: {drug_label: mimiciv_drug_ndc, route: mimiciv_drug_route}
+decisions:
+  - id: FH-EV1
+    topic: event IDs without seq_num and drug_type
+    choice: >-
+      Source rank and keys of decision EV-1, with the FHIR columns: diagnoses_icd 1 and procedures_icd 2 (hadm_id, n,
+      icd_version ':' icd_code), where n is the occurrence number of the same code in the stay ordered by the FHIR resource
+      id; labevents 4 (labevent_id, 0, ''); prescriptions 5 (pharmacy_id, ingredient_seq, drug).
+    why: >-
+      FHIR has no seq_num and no drug_type. The keys must be unique and give the same IDs for the same input; the resource
+      id is stable across runs of the same FHIR release, and ingredient_seq numbers the medications of a pharmacy order.
+  - id: FH-D1
+    topic: start of the 767 orders without a validityPeriod
+    choice: >-
+      drug_exposure_start = starttime, else authored_on (when the order was written); the rows are counted in the build
+      evidence.
+    why: >-
+      drug_exposure_start_date is required. The converter leaves out the whole validityPeriod when it is invalid or open
+      (the 753 CSV rows whose stoptime is before starttime and the 14 without stoptime), so FHIR has no start for them.
+      Leaving them out would lose 4% of the drug exposures and bias drug utilisation; the order time is the closest fact
+      FHIR carries. The reconciliation reports their date differences.
+  - id: FH-D2
+    topic: drug label for the custom map
+    choice: >-
+      Label = drug.
+    why: >-
+      prod_strength and pharmacy.medication are not in FHIR. Labels that need the strength find no entry in the label map
+      and get concept 0; the concept-0 share is measured by the build and compared in the reconciliation.
+  - id: FH-D3
+    topic: quantity and dose unit
+    choice: >-
+      NULL.
+    why: >-
+      form_val_disp and form_unit_disp are not in FHIR.

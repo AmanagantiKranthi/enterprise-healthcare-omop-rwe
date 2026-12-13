@@ -1,0 +1,86 @@
+# Source-to-target mapping (STM), delta spec: MIMIC-IV Demo on FHIR 2.1.0 -> OMOP CDM 5.4 PERSON
+# Every rule of the base spec (based_on) applies unless fhir_changes says otherwise. Inputs of the base spec
+# that the FHIR Silver tables do not have (hcpcsevents, drgcodes, pharmacy, and the admissions columns
+# insurance, language, marital_status, admission_type, deathtime) add no rows and no values here.
+spec: person
+source: mimic_iv_fhir_demo
+status: implemented                 # draft -> reviewed -> implemented -> tested
+version: 1.0.0
+based_on: {spec: mimic_iv_demo/person.yaml, version: 1.0.0}
+review:
+  reviewed_by: "mentor, under the project owner's delegation (Week 8, owner: mottam work nuvve cheyyi)"
+  reviewed_on: "2026-12-13"
+  approved_decisions: [FH-P1, FH-P2]
+  basis: >-
+    FHIR Patient carries birthDate and the US Core OMB race and ethnicity codes, not anchor_age/anchor_year or the MIMIC
+    race text. Base decisions P-1 (person_id = subject_id) and P-2 (date shift kept) apply.
+target: {cdm_version: "5.4", schema: cdm_mimic_fhir, table: person}
+source_tables:                      # Silver mimic_iv_fhir_demo (config/lakehouse/silver.yaml)
+  patients: [subject_id, gender, birth_date, dod, race_code, race_text, ethnicity_code, marital_status, resource_id]
+references:
+  - "PhysioNet MIMIC-IV Clinical Database Demo on FHIR 2.1.0 (Aug. 27, 2025), DOI 10.13026/vphg-y548"
+  - "Profiling against the MIMIC-IV Demo CSV files, 2026-12-13: config/lakehouse/silver.yaml (mimic_iv_fhir_demo)"
+grain: one row per Silver patients.subject_id (FHIR Patient)
+fhir_changes:                       # field: base rule -> FHIR rule (decision)
+  year_of_birth:
+    decision: FH-P1
+    rule: >-
+      YEAR(patients.birth_date). Base: anchor_year - anchor_age.
+  race_concept_id:
+    decision: FH-P2
+    rule: >-
+      lookup race on patients.race_code (US Core OMB category); unmapped -> 0. Base: lookup on the first admission's MIMIC race text.
+  ethnicity_concept_id:
+    decision: FH-P2
+    rule: >-
+      lookup ethnicity on patients.ethnicity_code; otherwise 0.
+  race_source_value:
+    decision: FH-P2
+    rule: >-
+      patients.race_code
+  ethnicity_source_value:
+    decision: FH-P2
+    rule: >-
+      patients.ethnicity_code
+lookups:
+  gender:
+    source: patients.gender
+    match: equals
+    values:
+    - {source_value: F, concept_id: 8532, domain: Gender}
+    - {source_value: M, concept_id: 8507, domain: Gender}
+  race:
+    source: patients.race_code
+    match: equals
+    reference: US Core race extension, OMB categories (urn:oid:2.16.840.1.113883.6.238)
+    values:
+    - {source_value: 2106-3, concept_id: 8527, domain: Race}
+    - {source_value: 2054-5, concept_id: 8516, domain: Race}
+    - {source_value: 2028-9, concept_id: 8515, domain: Race}
+    - {source_value: 1002-5, concept_id: 8657, domain: Race}
+    - {source_value: 2076-8, concept_id: 8557, domain: Race}
+    unmapped_to_zero: [UNK, ASKU]
+  ethnicity:
+    source: patients.ethnicity_code
+    match: equals
+    reference: US Core ethnicity extension, OMB categories
+    values:
+    - {source_value: 2135-2, concept_id: 38003563, domain: Ethnicity}
+    - {source_value: 2186-5, concept_id: 38003564, domain: Ethnicity}
+    otherwise: 0
+decisions:
+  - id: FH-P1
+    topic: year of birth
+    choice: >-
+      year_of_birth = YEAR(birth_date) of the FHIR Patient.
+    why: >-
+      FHIR has no anchor_age or anchor_year; birthDate is what the converter wrote from them. The reconciliation with cdm_mimic compares the two.
+  - id: FH-P2
+    topic: race and ethnicity
+    choice: >-
+      Map the OMB category codes of the US Core race and ethnicity extensions; UNK and ASKU (null flavours) -> 0.
+      Ethnicity 2186-5 'Not Hispanic or Latino' -> 38003564.
+    why: >-
+      FHIR states the OMB categories, so they are mapped as stated. The base spec gives ethnicity 0 when MIMIC's race text
+      says nothing about it (decision P-3); here the converter made that statement, and it is recorded as received. The
+      reconciliation reports the difference.

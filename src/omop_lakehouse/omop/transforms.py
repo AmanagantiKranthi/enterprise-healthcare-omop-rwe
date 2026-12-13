@@ -84,7 +84,9 @@ def person(patients: DataFrame, admissions: DataFrame, spec: dict[str, Any]) -> 
     )
 
 
-def visit_occurrence(admissions: DataFrame, spec: dict[str, Any]) -> DataFrame:
+def visit_occurrence(admissions: DataFrame, spec: dict[str, Any], *, source_value: str = "admission_type"
+                     ) -> DataFrame:
+    """`source_value`: the column for visit_source_value (FHIR: encounter_class, decision FH-V1)."""
     lk, concepts = spec["lookups"], spec["concepts"]
     visits = admissions.select(
         F.col("hadm_id").cast("int").alias("visit_occurrence_id"),
@@ -98,7 +100,7 @@ def visit_occurrence(admissions: DataFrame, spec: dict[str, Any]) -> DataFrame:
         F.lit(constant_concept(spec, "visit_type_concept_id")).alias("visit_type_concept_id"),
         null("int").alias("provider_id"),
         null("int").alias("care_site_id"),
-        F.col("admission_type").alias("visit_source_value"),
+        F.col(source_value).alias("visit_source_value"),
         F.lit(0).alias("visit_source_concept_id"),
         lookup_concept(lk["admitted_from"], "admission_location").alias("admitted_from_concept_id"),
         F.col("admission_location").alias("admitted_from_source_value"),
@@ -110,10 +112,12 @@ def visit_occurrence(admissions: DataFrame, spec: dict[str, Any]) -> DataFrame:
 
 
 def condition_occurrence(diagnoses: DataFrame, admissions: DataFrame, concept_source: DataFrame,
-                         maps_to: DataFrame, spec: dict[str, Any], rule: dict[str, Any]
+                         maps_to: DataFrame, spec: dict[str, Any], rule: dict[str, Any], *,
+                         status_column: str | None = "seq_num", tie_breaker: str = "seq_num"
                          ) -> tuple[DataFrame, dict[str, Any]]:
     """Rows for the Condition domain and the routing metrics. `rule` is the machine-readable concept-matching rule
-    of the spec (config/mappings/coverage.yaml entry for condition_occurrence)."""
+    of the spec (config/mappings/coverage.yaml entry for condition_occurrence). `status_column`: the column of the
+    condition_status lookup (None: status 0, decision FH-C1); `tie_breaker`: the second ID sort key (FH-C2)."""
     vocab_field, values = rule["vocabulary"]["field"], rule["vocabulary"]["values"]
     vocabulary = F.lit(None).cast("string")
     for source_value, vocabulary_id in values.items():
@@ -140,7 +144,11 @@ def condition_occurrence(diagnoses: DataFrame, admissions: DataFrame, concept_so
     in_domain = F.col("_target_domain").isNull() | (F.col("_target_domain") == rule["target_domain"])
 
     stays = admissions.select("hadm_id", visit_start().alias("_start"), F.col("dischtime").alias("_end"))
-    status = spec["lookups"]["condition_status"]
+    if status_column:
+        status = lookup_concept(spec["lookups"]["condition_status"], F.col(status_column).cast("string"), if_null=0)
+        status_source = F.col(status_column).cast("string")
+    else:
+        status, status_source = F.lit(0), null("string")
     condition = rows.where(in_domain).join(stays, "hadm_id", "left").select(
         F.col("subject_id").cast("int").alias("person_id"),
         F.coalesce(F.col("_target_concept_id"), F.lit(0)).cast("int").alias("condition_concept_id"),
@@ -149,16 +157,16 @@ def condition_occurrence(diagnoses: DataFrame, admissions: DataFrame, concept_so
         F.col("_end").cast("date").alias("condition_end_date"),
         F.col("_end").alias("condition_end_datetime"),
         F.lit(constant_concept(spec, "condition_type_concept_id")).alias("condition_type_concept_id"),
-        lookup_concept(status, F.col("seq_num").cast("string"), if_null=0).alias("condition_status_concept_id"),
+        status.alias("condition_status_concept_id"),
         null("string").alias("stop_reason"),
         null("int").alias("provider_id"),
         F.col("hadm_id").cast("int").alias("visit_occurrence_id"),
         null("int").alias("visit_detail_id"),
         F.col("icd_code").alias("condition_source_value"),
         F.coalesce(F.col("_source_concept_id"), F.lit(0)).cast("int").alias("condition_source_concept_id"),
-        F.col("seq_num").cast("string").alias("condition_status_source_value"),
+        status_source.alias("condition_status_source_value"),
         # sort keys of decision C-1, dropped after the IDs are assigned
-        F.col("hadm_id").alias("_k1"), F.col("seq_num").alias("_k2"), F.col("icd_version").alias("_k3"),
+        F.col("hadm_id").alias("_k1"), F.col(tie_breaker).alias("_k2"), F.col("icd_version").alias("_k3"),
         F.col("icd_code").alias("_k4"))
     before_ids = condition.count()
     condition = sequence_ids(condition, ["_k1", "_k2", "_k3", "_k4", "condition_concept_id"],

@@ -1,0 +1,43 @@
+# Source-to-target mapping (STM), delta spec: MIMIC-IV Demo on FHIR 2.1.0 -> OMOP CDM 5.4 PROCEDURE_OCCURRENCE
+# Every rule of the base spec (based_on) applies unless fhir_changes says otherwise. Inputs of the base spec
+# that the FHIR Silver tables do not have (hcpcsevents, drgcodes, pharmacy, and the admissions columns
+# insurance, language, marital_status, admission_type, deathtime) add no rows and no values here.
+spec: procedure_occurrence
+source: mimic_iv_fhir_demo
+status: implemented                 # draft -> reviewed -> implemented -> tested
+version: 1.0.0
+based_on: {spec: mimic_iv_demo/procedure_occurrence.yaml, version: 1.0.0}
+review:
+  reviewed_by: "mentor, under the project owner's delegation (Week 8, owner: mottam work nuvve cheyyi)"
+  reviewed_on: "2026-12-13"
+  approved_decisions: [FH-EV1]
+  basis: >-
+    Concept matching, routing by domain (EV-2) and dates follow the base spec for the sources FHIR Silver has
+    (procedures_icd, diagnoses_icd). Base decisions apply unless listed below.
+target: {cdm_version: "5.4", schema: cdm_mimic_fhir, table: procedure_occurrence}
+source_tables:                      # Silver mimic_iv_fhir_demo (config/lakehouse/silver.yaml)
+  procedures_icd: [subject_id, hadm_id, chartdate, icd_code, icd_version, resource_id]
+  diagnoses_icd: [subject_id, hadm_id, icd_code, icd_version, resource_id]
+references:
+  - "PhysioNet MIMIC-IV Clinical Database Demo on FHIR 2.1.0 (Aug. 27, 2025), DOI 10.13026/vphg-y548"
+  - "Profiling against the MIMIC-IV Demo CSV files, 2026-12-13: config/lakehouse/silver.yaml (mimic_iv_fhir_demo)"
+domain: Procedure
+fhir_changes:                       # field: base rule -> FHIR rule (decision)
+  procedure_occurrence_id:
+    decision: FH-EV1
+    rule: >-
+      EV-1 order with the keys of decision FH-EV1.
+concepts:
+  type_by_source:
+    procedures_icd: {concept_id: 32821, domain: Type Concept, name_hint: EHR billing record}
+    diagnoses_icd: {concept_id: 32821, domain: Type Concept, name_hint: EHR billing record}
+decisions:
+  - id: FH-EV1
+    topic: event IDs without seq_num and drug_type
+    choice: >-
+      Source rank and keys of decision EV-1, with the FHIR columns: diagnoses_icd 1 and procedures_icd 2 (hadm_id, n,
+      icd_version ':' icd_code), where n is the occurrence number of the same code in the stay ordered by the FHIR resource
+      id; labevents 4 (labevent_id, 0, ''); prescriptions 5 (pharmacy_id, ingredient_seq, drug).
+    why: >-
+      FHIR has no seq_num and no drug_type. The keys must be unique and give the same IDs for the same input; the resource
+      id is stable across runs of the same FHIR release, and ingredient_seq numbers the medications of a pharmacy order.

@@ -1032,6 +1032,7 @@ sources:
           charttime: timestamp
           storetime: timestamp
           value: string
+          value_from_note: smallint        # 1: FHIR valueString was a copy of the lab comment (note), value NULL
           valuenum: double
           comparator: string
           valueuom: string
@@ -1052,6 +1053,10 @@ sources:
           - {id: LAB-W1, severity: warn, check: "ref_range_lower <= ref_range_upper", note: "reference range reversed"}
           - {id: LAB-W2, severity: warn, check: "comparator IS NULL OR comparator IN ('<', '<=', '>', '>=')",
              note: "FHIR Quantity comparator outside the R4 value set"}
+          - {id: LAB-W4, severity: warn, check: "value_from_note = 0",
+             note: "FHIR valueString equal to a note text: the converter's copy of the MIMIC lab comment when MIMIC
+               has no value, so value is NULL (2026-12-13: 9,596 rows, 9,586 with an empty CSV value and 10 whose CSV
+               value equals its comment; found by the OMOP varchar(50) gate on value_source_value)"}
           - {id: LAB-W3, severity: warn, check: "NOT (value RLIKE '[0-9][eE][-+]?[0-9]')",
              note: "number text in E-notation: Spark's JSON parser renders numbers below 0.001 or from 1e7 up that way
                (none on 2026-12-13; valuenum is not affected)"}
@@ -1065,6 +1070,7 @@ sources:
           ingredient_seq: smallint
           starttime: timestamp
           stoptime: timestamp
+          authored_on: timestamp           # when the order was written; not the CSV starttime
           drug: string
           ndc: string
           formulary_drug_cd: string
@@ -1081,7 +1087,9 @@ sources:
         rules:
           - {id: RX-W1, severity: warn, check: "stoptime >= starttime", note: "order stops before it starts"}
           - {id: RX-W2, severity: warn, check: "starttime IS NOT NULL",
-             note: "the MedicationRequest has no dispenseRequest.validityPeriod"}
+             note: "no dispenseRequest.validityPeriod. On 2026-12-13 (767 rows): exactly the 753 CSV rows whose
+               stoptime is before starttime and the 14 with no stoptime; the converter leaves out a Period that is
+               invalid or open, start included. The OMOP build falls back to authored_on (decision FH-D1)"}
 
 # Vocabulary snapshot (src/omop_lakehouse/silver/vocab_snapshot.py): the part of the OHDSI vocabulary the condition
 # transform needs, read once from PostgreSQL and kept as Parquet next to Silver, so OMOP transforms read files only

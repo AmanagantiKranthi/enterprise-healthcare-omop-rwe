@@ -1,0 +1,23 @@
+# Source-to-target mapping (STM), delta spec: MIMIC-IV Demo on FHIR 2.1.0 -> OMOP CDM 5.4 OBSERVATION_PERIOD
+# Every rule of the base spec (based_on) applies unless fhir_changes says otherwise. Inputs of the base spec
+# that the FHIR Silver tables do not have (hcpcsevents, drgcodes, pharmacy, and the admissions columns
+# insurance, language, marital_status, admission_type, deathtime) add no rows and no values here.
+spec: observation_period
+source: mimic_iv_fhir_demo
+status: implemented                 # draft -> reviewed -> implemented -> tested
+version: 1.0.0
+based_on: {spec: mimic_iv_demo/observation_period.yaml, version: 1.1.0}
+review:
+  reviewed_by: "mentor, under the project owner's delegation (Week 8, owner: mottam work nuvve cheyyi)"
+  reviewed_on: "2026-12-13"
+  approved_decisions: [O-1, O-2, O-3, O-4]
+  basis: >-
+    Base rules apply unchanged: one period per person from the first to the last event date of the CDM event tables.
+target: {cdm_version: "5.4", schema: cdm_mimic_fhir, table: observation_period}
+references:
+  - "PhysioNet MIMIC-IV Clinical Database Demo on FHIR 2.1.0 (Aug. 27, 2025), DOI 10.13026/vphg-y548"
+  - "Profiling against the MIMIC-IV Demo CSV files, 2026-12-13: config/lakehouse/silver.yaml (mimic_iv_fhir_demo)"
+fields:
+  period_type_concept_id:
+    rule: constant (decision O-3)
+    concept: {concept_id: 32828, domain: Type Concept, name_hint: EHR episode record}

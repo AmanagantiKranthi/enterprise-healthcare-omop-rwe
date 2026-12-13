@@ -1,0 +1,82 @@
+# Source-to-target mapping (STM), delta spec: MIMIC-IV Demo on FHIR 2.1.0 -> OMOP CDM 5.4 VISIT_OCCURRENCE
+# Every rule of the base spec (based_on) applies unless fhir_changes says otherwise. Inputs of the base spec
+# that the FHIR Silver tables do not have (hcpcsevents, drgcodes, pharmacy, and the admissions columns
+# insurance, language, marital_status, admission_type, deathtime) add no rows and no values here.
+spec: visit_occurrence
+source: mimic_iv_fhir_demo
+status: implemented                 # draft -> reviewed -> implemented -> tested
+version: 1.0.0
+based_on: {spec: mimic_iv_demo/visit_occurrence.yaml, version: 1.0.0}
+review:
+  reviewed_by: "mentor, under the project owner's delegation (Week 8, owner: mottam work nuvve cheyyi)"
+  reviewed_on: "2026-12-13"
+  approved_decisions: [FH-V1]
+  basis: >-
+    Base rules apply (V-1 visit_occurrence_id = hadm_id, V-2 visit concept on edregtime). In FHIR the ED stay is a
+    separate Encounter whose partOf is the hospital Encounter; Silver takes edregtime/edouttime from it. On 2026-12-13
+    edregtime matched the CSV for 170 of 171 such stays, and 11 CSV admissions with an edregtime have no ED Encounter.
+target: {cdm_version: "5.4", schema: cdm_mimic_fhir, table: visit_occurrence}
+source_tables:                      # Silver mimic_iv_fhir_demo (config/lakehouse/silver.yaml)
+  admissions: [subject_id, hadm_id, admittime, dischtime, encounter_class, priority, admission_location,
+               discharge_location, edregtime, edouttime, resource_id]
+references:
+  - "PhysioNet MIMIC-IV Clinical Database Demo on FHIR 2.1.0 (Aug. 27, 2025), DOI 10.13026/vphg-y548"
+  - "Profiling against the MIMIC-IV Demo CSV files, 2026-12-13: config/lakehouse/silver.yaml (mimic_iv_fhir_demo)"
+grain: one row per Silver admissions.hadm_id (FHIR hospital Encounter)
+fhir_changes:                       # field: base rule -> FHIR rule (decision)
+  visit_source_value:
+    decision: FH-V1
+    rule: >-
+      admissions.encounter_class (FHIR Encounter.class code, e.g. EMER). Base: admission_type, which FHIR does not carry.
+fields:
+  visit_type_concept_id:
+    rule: constant
+    concept: {concept_id: 32817, domain: Type Concept, name_hint: EHR}
+concepts:
+  inpatient: {concept_id: 9201, domain: Visit, name_hint: Inpatient Visit}
+  er_and_inpatient: {concept_id: 262, domain: Visit, name_hint: Emergency Room and Inpatient Visit}
+lookups:
+  admitted_from:
+    source: admissions.admission_location
+    match: equals
+    reference: OHDSI gcpt_vis_admission.csv (mimiciv_vis_admission_location)
+    values:
+    - {source_value: AMBULATORY SURGERY TRANSFER, concept_id: 8883, domain: Visit}
+    - {source_value: CLINIC REFERRAL, concept_id: 38004207, domain: Visit}
+    - {source_value: EMERGENCY ROOM, concept_id: 8870, domain: Visit}
+    - {source_value: INTERNAL TRANSFER TO OR FROM PSYCH, concept_id: 8971, domain: Visit}
+    - {source_value: PHYSICIAN REFERRAL, concept_id: 38004207, domain: Visit}
+    - {source_value: TRANSFER FROM HOSPITAL, concept_id: 8717, domain: Visit}
+    - {source_value: TRANSFER FROM SKILLED NURSING FACILITY, concept_id: 8863, domain: Visit}
+    unmapped_to_zero: [INFORMATION NOT AVAILABLE, PACU, PROCEDURE SITE, WALK-IN/SELF REFERRAL]
+    reference_candidates:
+    - {source_value: PACU, concept_id: 4134563}
+    - {source_value: INFORMATION NOT AVAILABLE, concept_id: 21498751}
+  discharged_to:
+    source: admissions.discharge_location
+    match: equals
+    reference: OHDSI gcpt_vis_admission.csv (mimiciv_vis_discharge_location)
+    values:
+    - {source_value: ACUTE HOSPITAL, concept_id: 38004279, domain: Visit}
+    - {source_value: ASSISTED LIVING, concept_id: 8615, domain: Visit}
+    - {source_value: CHRONIC/LONG TERM ACUTE CARE, concept_id: 38004277, domain: Visit}
+    - {source_value: HEALTHCARE FACILITY, concept_id: 8615, domain: Visit}
+    - {source_value: HOME, concept_id: 581476, domain: Visit}
+    - {source_value: HOME HEALTH CARE, concept_id: 581476, domain: Visit}
+    - {source_value: HOSPICE, concept_id: 8546, domain: Visit}
+    - {source_value: PSYCH FACILITY, concept_id: 8971, domain: Visit}
+    - {source_value: REHAB, concept_id: 38004285, domain: Visit}
+    - {source_value: SKILLED NURSING FACILITY, concept_id: 8863, domain: Visit}
+    unmapped_to_zero: [AGAINST ADVICE, DIED, OTHER FACILITY]
+    reference_candidates:
+    - {source_value: AGAINST ADVICE, concept_id: 40482021}
+    - {source_value: DIED, concept_id: 4216643}
+    - {source_value: OTHER FACILITY, concept_id: 3040792}
+    note: A death is recorded in the DEATH table, whatever discharged_to says.
+decisions:
+  - id: FH-V1
+    topic: visit source value
+    choice: >-
+      visit_source_value = Encounter.class code.
+    why: >-
+      admission_type is not in FHIR; class (with priority) is what the converter wrote from it. The visit concept rule does not use it (V-2).

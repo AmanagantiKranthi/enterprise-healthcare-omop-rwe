@@ -43,6 +43,16 @@ schemas:
     purpose: Load area of the cdm_mimic ETL; shadow tables written by Spark, copied into cdm_mimic in one transaction, then dropped
     table_set: none
 
+  cdm_mimic_fhir:
+    purpose: OMOP CDM 5.4 built by this project from MIMIC-IV Demo on FHIR 2.1.0 (the same 100 patients as cdm_mimic, FHIR R4 source; Week 8)
+    cdm_version: "5.4"
+    table_set: clinical
+    vocab_schema: vocab
+
+  cdm_mimic_fhir_load:
+    purpose: Load area of the cdm_mimic_fhir ETL; shadow tables written by Spark, copied into cdm_mimic_fhir in one transaction, then dropped
+    table_set: none
+
   cdm_synpuf:
     purpose: OMOP CDM 5.4 built by this project from CMS DE-SynPUF (synthetic claims)
     cdm_version: "5.4"

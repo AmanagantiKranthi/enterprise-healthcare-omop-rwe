@@ -133,3 +133,61 @@ sources:
       - name: Metformin prescriptions
         entry: prescriptions
         concept: {vocabulary_id: RxNorm, concept_code: "6809"}
+
+  # MIMIC-IV Demo on FHIR 2.1.0 (Week 8): read from Bronze/Silver only, with no PostgreSQL staging schema, so
+  # scripts/mapping_rate.py does not run for it; the OMOP build measures concept coverage itself. The rules are those
+  # of mimic_iv_demo for the tables FHIR Silver has (no hcpcsevents).
+  mimic_iv_fhir_demo:
+    schema: null
+    entries:
+      - name: diagnoses
+        spec: condition_occurrence
+        table: diagnoses_icd
+        code: icd_code
+        vocabulary:
+          field: icd_version
+          values: {"9": ICD9CM, "10": ICD10CM}
+        code_match: ignore_dots
+        target_domain: Condition
+        gate:
+          standard_concept_field: condition_concept_id
+          standard_max_percent_zero: 5
+          source_concept_field: condition_source_concept_id
+          source_max_percent_zero: 10
+      - name: procedures
+        spec: procedure_occurrence
+        table: procedures_icd
+        code: icd_code
+        vocabulary:
+          field: icd_version
+          values: {"9": ICD9Proc, "10": ICD10PCS}
+        code_match: ignore_dots
+        target_domain: Procedure
+        target_table: procedure_occurrence
+        gate:
+          standard_concept_field: procedure_concept_id
+          standard_max_percent_zero: 5
+          source_concept_field: procedure_source_concept_id
+          source_max_percent_zero: 10
+      - name: prescriptions
+        spec: drug_exposure
+        table: prescriptions
+        code: ndc
+        vocabulary: {value: NDC}
+        missing_codes: ["0"]
+        code_match: exact
+        target_domain: Drug
+        target_table: drug_exposure
+        gate:
+          enforce: false
+          why: as mimic_iv_demo; the build applies the label map and measures DRUG_EXPOSURE itself
+          standard_concept_field: drug_concept_id
+          standard_max_percent_zero: 5
+          source_concept_field: drug_source_concept_id
+          source_max_percent_zero: 10
+    routing:
+      tables: {Condition: condition_occurrence, Procedure: procedure_occurrence, Measurement: measurement,
+               Observation: observation, Drug: drug_exposure}
+      not_written:
+        Device: DEVICE_EXPOSURE is not built yet (D7)
+        Episode: EPISODE needs episode logic, not a code map (D7)

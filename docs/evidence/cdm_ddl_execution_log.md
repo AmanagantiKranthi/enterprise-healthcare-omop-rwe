@@ -40,3 +40,8 @@ Appended by `scripts/apply_cdm_ddl.py`. Times are UTC.
 | 2026-12-05T06:07:44+00:00 | primary_keys | cdm_synpuf | ran | 23 | 15.70 | 23/23 objects present |
 | 2026-12-05T06:09:37+00:00 | indices | cdm_synpuf | ran | 71 | 113.42 | 49/49 objects present |
 | 2026-12-05T06:11:08+00:00 | foreign_keys | cdm_synpuf | ran | 156 | 90.35 | 156/156 objects present |
+| 2026-12-13T09:49:08+00:00 | schemas | all | ran | 30 | 0.12 | 15 schemas present |
+| 2026-12-13T09:49:09+00:00 | tables | cdm_mimic_fhir | ran | 29 | 0.23 | 29/29 objects present |
+| 2026-12-13T10:10:14+00:00 | primary_keys | cdm_mimic_fhir | ran | 23 | 0.31 | 23/23 objects present |
+| 2026-12-13T10:10:15+00:00 | indices | cdm_mimic_fhir | ran | 71 | 1.14 | 49/49 objects present |
+| 2026-12-13T10:10:21+00:00 | foreign_keys | cdm_mimic_fhir | ran | 156 | 5.18 | 156/156 objects present |
