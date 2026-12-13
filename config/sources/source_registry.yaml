@@ -299,10 +299,14 @@ sources:
     data_nature: real_deidentified
     track: A-FHIR
     role: raw_source
-    enabled: false
-    notes: Stretch track (Week 6).
+    enabled: true
+    notes: >-
+      FHIR R4 track (Week 8). The same 100 patients as mimic_iv_demo, delivered as FHIR NDJSON; built into
+      cdm_mimic_fhir and reconciled with cdm_mimic to show both source formats give the same OMOP facts.
     retrieval:
-      mode: manual
+      mode: sha256sums
+      base_url: https://physionet.org/files/mimic-iv-fhir-demo/2.1.0/
+      checksum_file: SHA256SUMS.txt
 
   athena_vocabulary:
     title: OHDSI Standardized Vocabularies, Athena bundle OMOP_RWE_CDM54_2026-12_oncology
