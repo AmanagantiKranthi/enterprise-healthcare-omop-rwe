@@ -1,8 +1,9 @@
-# Week 4 report: MIMIC clinical depth (12 OMOP tables), custom mappings, vocabulary refresh, OHDSI data quality
+# Milestone 4 report: MIMIC clinical depth (12 OMOP tables), custom mappings, vocabulary refresh, OHDSI data quality
 
 | Item | Value |
 | --- | --- |
-| Period | 2026-12-03 (plan approved ~16:30 IST) to 2026-12-04 19:25 IST (Task 2b commit) |
+| Period | 2026-12-03 (plan approved ~16:30 IST) to 2026-12-04 19:25 IST (Task 2b commit); Milestone 4, called Week 4 in older documents |
+| Roles | Claude (AI assistant) wrote the code, specs and documents; the project owner approved the plan and then gave a blanket approval for the rest of the milestone (2026-12-03). The Milestone 4 specs were reviewed by Claude only. See `docs/project_roles.md` |
 | Repository | `enterprise-healthcare-omop-rwe`, branch `main` |
 | Commits | `2698884` … `9de7613`, plus the commit that adds this report (section 11) |
 | Status | Tasks 1–8 and 2b complete. Everything ran on the local Docker stack (Spark container, PostgreSQL 16, `omop-hades`) on the project machine. Nothing is deployed on AWS. |
@@ -42,7 +43,7 @@ tool output stay local and git-ignored.
 | 3. Mapping rate, new domains | ICD procedures, HCPCS, NDC and lab items measured on the data before the specs; analysis content (T2DM 30 persons, metformin 11) | DQD thresholds (information gates for HCPCS and NDC, D8) | `32417be` | `mapping_rate_mimic_iv_demo.md` |
 | 4. Custom mappings | OHDSI/MIMIC `custom_mapping_csv` (pinned commit `d209ed37`, Apache-2.0) checked target by target against our release; written as SOURCE_TO_CONCEPT_MAP | invalid targets dropped or remapped; out-of-domain targets reviewed (D6) | `32417be` | `custom_mappings_mimic_iv_demo.md`, `config/mappings/mimic_iv_demo/source_to_concept_map.csv` |
 | 5. Silver + vocabulary snapshot | labevents, d_labitems, pharmacy, prescriptions, procedures_icd, hcpcsevents, drgcodes typed by the mimic-code DDL; snapshot with procedure/HCPCS/NDC sources, UCUM units, the custom map and drug ingredients | Silver 10/10 PASS, quarantine 0; snapshot Parquet = PostgreSQL | `f8e3610` | `silver_mimic_iv_demo.md`, `vocab_snapshot.md` |
-| 6. Specs | PROCEDURE_OCCURRENCE, MEASUREMENT, OBSERVATION, DRUG_EXPOSURE, DEATH, CONDITION_ERA, DRUG_ERA; OBSERVATION_PERIOD 1.1.0 (delegated review, decisions EV, M, OB, DR, DT, CE, DE) | specs gate PASS | `bec507c` | `mapping_specs_mimic_iv_demo.md` |
+| 6. Specs | PROCEDURE_OCCURRENCE, MEASUREMENT, OBSERVATION, DRUG_EXPOSURE, DEATH, CONDITION_ERA, DRUG_ERA; OBSERVATION_PERIOD 1.1.0 (reviewed by Claude under the owner's blanket approval, decisions EV, M, OB, DR, DT, CE, DE) | specs gate PASS | `bec507c` | `mapping_specs_mimic_iv_demo.md` |
 | 7. ETL + reconciliation | `omop_lakehouse.omop.events` (one event model for every source, routing by domain), transforms, eras; a second SQL implementation for every new table | reconciliation PASS; specs → `tested` | `bec507c`, `f1a772d` | `omop_cdm_mimic.md`, `reconciliation_mimic_iv_demo.md` |
 | 8. Data quality + report | Achilles and DQD on 12 tables; every new failure reviewed; Rabbit-in-a-Hat regenerated; this report | DQD errors 0; failures explained | `f1a772d`, report commit | `dqd_cdm_mimic.md`, `docs/quality/dqd_cdm_mimic_review.md`, `mappings/rabbit_in_a_hat/mimic_iv_demo_md/` |
 | 2b. Vocabulary refresh | Athena bundle `OMOP_RWE_CDM54_2026-12_oncology` (same release v20260829, 26 vocabularies: the 24 before + ICDO3 + Cancer Modifier); `apply_cdm_ddl.py --drop` for keys, indices and foreign keys; reload, validation, downstream reruns | bundle 12/12 files by CRC-32; vocabulary gates PASS; FK 22 + 156 strict; reconciliation 36/36 | `9de7613` | `vocab_bundle_verification.md`, `vocabulary_load.md`, `vocabulary_validation.md`, `cdm_ddl_execution_log.md` |

@@ -8,7 +8,10 @@ status: implemented                 # draft -> reviewed -> implemented -> tested
 version: 1.0.0
 based_on: {spec: mimic_iv_demo/drug_exposure.yaml, version: 1.0.0}
 review:
-  reviewed_by: "mentor, under the project owner's delegation (Week 8, owner: mottam work nuvve cheyyi)"
+  reviewed_by: Claude (AI assistant)
+  approved_by: >-
+    project owner, who chose FH-D1 option 1; blanket approval of 2026-12-13 for the rest of Milestone 8; no
+    item-by-item human review recorded
   reviewed_on: "2026-12-13"
   approved_decisions: [FH-EV1, FH-D1, FH-D2, FH-D3]
   basis: >-

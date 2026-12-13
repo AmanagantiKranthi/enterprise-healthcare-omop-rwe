@@ -7,8 +7,9 @@ AWS deployment path (S3, Glue, Glue Data Catalog, Redshift, Terraform).
 
 [![ci](https://github.com/AmanagantiKranthi/enterprise-healthcare-omop-rwe/actions/workflows/ci.yml/badge.svg)](https://github.com/AmanagantiKranthi/enterprise-healthcare-omop-rwe/actions/workflows/ci.yml)
 
-> Status: **Weeks 1–7 complete; Week 8 in progress** (security and privacy controls, interview preparation and the
-> FHIR R4 track done; mock interviews and the AWS teardown remain). Weekly reports: `docs/reports/`. A portfolio project on open,
+> Status: **Milestones 1–7 complete; Milestone 8 in progress** (2026-12-02 to 2026-12-13; security and privacy
+> controls and the FHIR R4 track done; the AWS teardown remains). Milestone reports: `docs/reports/`. Built with an AI
+> assistant (Claude); who decided, wrote and reviewed what: `docs/project_roles.md`. A portfolio project on open,
 > de-identified and synthetic data: no PHI, and no HIPAA compliance claim (`docs/security/security_and_privacy.md`).
 
 ## At a glance
@@ -21,7 +22,7 @@ AWS deployment path (S3, Glue, Glue Data Catalog, Redshift, Terraform).
 | OHDSI tools | WhiteRabbit, Rabbit-in-a-Hat (generated from the specs), Usagi, Athena, Achilles, DataQualityDashboard, WebAPI and ATLAS |
 | RWE | Type 2 diabetes cohort as code (CIRCE JSON in Git, generated through WebAPI, checked by a second SQL implementation); descriptive Gold mart and report with small-cell suppression |
 | AWS | Terraform in `ap-south-1`: S3 per layer with KMS, Glue 5.1 Flex running the same code, Redshift Serverless Gold warehouse, CloudTrail, alerts; every AWS output equals the local build; USD 2.67 to 2026-12-13 |
-| Engineering | Idempotent runs with manifests and atomic publish, quarantine, persistent surrogate keys, 254 unit tests passing in CI (2 more need PostgreSQL) with ruff (security rules), 9 architecture decision records |
+| Engineering | Idempotent runs with manifests and atomic publish, quarantine, persistent surrogate keys, 255 unit tests passing in CI (2 more need PostgreSQL) with ruff (security rules), 9 architecture decision records |
 
 ## Architecture
 
@@ -61,7 +62,7 @@ AWS (ADR-008). The full component list and evidence for each part are in the tab
 | `docker/`, `ohdsi/` | Container definitions; Achilles, DQD and ATLAS setup |
 | `mappings/` | Usagi decisions, custom concepts, Rabbit-in-a-Hat design document |
 | `tests/` | Unit and integration tests |
-| `docs/` | ADRs, runbooks, evidence, quality reviews, analyses, reports, security, interview preparation |
+| `docs/` | ADRs, runbooks, evidence, quality reviews, analyses, reports, security, design FAQ, project roles |
 
 ## Run it
 
@@ -103,7 +104,7 @@ AWS (ADR-008). The full component list and evidence for each part are in the tab
 | Vocabulary load into `vocab` (Athena v20260829, release `v5.0 29-AUG-26`), and refresh over a loaded CDM (drop/restore of keys, indices and foreign keys) | Yes | Yes: 10/10 tables, 137,439,562 rows, 63 vocabularies; gate PASS; PKs 5/5, FKs 22/22 validated; CDM FKs 156/156 strict after the refresh; CPT4 not included | Yes | — | `docs/evidence/vocabulary_load.md`, `docs/evidence/vocabulary_validation.md`, `scripts/apply_cdm_ddl.py`, `docs/runbooks/cdm_ddl_execution_order.md` |
 | Raw data staging (MIMIC-IV Demo → `src_mimic`, CMS DE-SynPUF Sample 1 → `src_cms`) | Yes | Yes: 31/31 tables / 1,398,500 rows and 8/8 tables / 11,494,963 rows; SHA-256 = download manifest; database rows = file records = row counts; CMS sample identity gate PASS | Yes | — | `docs/evidence/staging_src_mimic.md`, `docs/evidence/staging_src_cms.md`, `docs/evidence/cms_sample_checks.md` |
 | WhiteRabbit profiling (v1.0.0, MIN_CELL_COUNT 5) | Yes | Yes: MIMIC 31 tables / 342 fields / 1,398,500 rows; CMS Sample 1 8 tables / 545 fields / 11,494,963 rows (values from 100,000 sampled rows per table) | Yes | — | `docs/evidence/whiterabbit_src_mimic.md`, `docs/evidence/whiterabbit_src_cms.md` |
-| Source-to-target mapping specs: 12 MIMIC specs (column-level lineage, decisions recorded per spec) | Yes (Week 2–3 specs reviewed by the project owner; Week 4 specs by delegated review) | Yes: gate PASS against DDL, `src_mimic` and vocabulary; 0 uncovered source values; all 12 `tested` (reconciliation 36/36) | Yes | — | `config/mappings/mimic_iv_demo/`, `docs/evidence/mapping_specs_mimic_iv_demo.md` |
+| Source-to-target mapping specs: 12 MIMIC specs (column-level lineage, decisions recorded per spec) | Yes (Week 2–3 specs reviewed by the project owner; Week 4 specs reviewed by Claude under the owner's blanket approval, `docs/project_roles.md`) | Yes: gate PASS against DDL, `src_mimic` and vocabulary; 0 uncovered source values; all 12 `tested` (reconciliation 36/36) | Yes | — | `config/mappings/mimic_iv_demo/`, `docs/evidence/mapping_specs_mimic_iv_demo.md` |
 | Code quality: ruff lint (rules E, F, W, I, B, UP, S; line length 120) | Yes | Yes: `ruff check scripts src tests` 0 findings; S608/S603 exceptions limited to named files with the reason in `pyproject.toml`; downloads accept https only | Yes | — | `pyproject.toml`, `requirements-dev.txt` |
 | Vocabulary mapping-rate analysis: MIMIC diagnoses, ICD procedures, HCPCS, NDC (→ standard concepts), with routing by domain; Usagi review of unmapped diagnosis codes; OHDSI/MIMIC custom mappings as SOURCE_TO_CONCEPT_MAP | Yes | Yes: diagnoses gate PASS (projected `condition_occurrence` 3,945 rows, 1.04% concept_id 0); 23 Usagi decisions (10 since mapped by the Cancer Modifier bundle); custom map 3,901 rows, every target valid and standard in the release | Yes | — | `scripts/mapping_rate.py`, `scripts/custom_mappings.py`, `config/mappings/coverage.yaml`, `docs/evidence/mapping_rate_mimic_iv_demo.md`, `docs/evidence/custom_mappings_mimic_iv_demo.md` |
 | Rabbit-in-a-Hat ETL design document, generated from the YAML specs | Yes | Yes: 36 table / 248 field arrows from the 12 tested specs; Markdown from Rabbit-in-a-Hat v1.0.0's generator (11 table sections, 37 diagrams), value counts discarded, sanitized | Yes | — | `scripts/build_riah_spec.py`, `scripts/RiahMarkdown.java`, `mappings/rabbit_in_a_hat/mimic_iv_demo_md/index.md` |
@@ -163,12 +164,13 @@ See `docs/adr/`.
 
 | Topic | Where |
 | --- | --- |
-| Weekly reports | `docs/reports/` |
+| Milestone reports (called weekly reports earlier) | `docs/reports/` |
+| Project roles and AI assistance | `docs/project_roles.md` |
 | Runbooks (pipelines, ATLAS/WebAPI, AWS Glue, Redshift, teardown) | `docs/runbooks/` |
 | Security and privacy | `docs/security/security_and_privacy.md` |
 | Data quality reviews | `docs/quality/` |
 | RWE analyses (descriptive) | `docs/analysis/` |
-| Interview preparation | `docs/interview/interview_prep.md` |
+| Design FAQ (decisions, trade-offs, known limits) | `docs/design_faq.md` |
 
 ## License
 

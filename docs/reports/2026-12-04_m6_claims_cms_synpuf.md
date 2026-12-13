@@ -1,8 +1,9 @@
-# Week 6 report: CMS DE-SynPUF claims → OMOP CDM, reconciliation, OHDSI quality tools and the T2DM analysis on claims
+# Milestone 6 report: CMS DE-SynPUF claims → OMOP CDM, reconciliation, OHDSI quality tools and the T2DM analysis on claims
 
 | Item | Value |
 | --- | --- |
-| Period | 2026-12-04 to 2026-12-05, Phase C (delegated by the project owner: "all approvals granted, go ahead") |
+| Period | 2026-12-04 to 2026-12-05, Phase C (Milestone 6; called Week 6 in older documents) |
+| Roles | Claude (AI assistant) wrote the code, the 16 claims specs and the documents and made the ADR-007 decisions under the project owner's blanket approval of 2026-12-04; no item-by-item owner review is recorded. The CPT-4 licence is left to the owner (C-4). See `docs/project_roles.md` |
 | Repository | `enterprise-healthcare-omop-rwe`, branch `main` |
 | Commits | `741e90e` (Task 1); `cd1e4b8`, `2f3b75d` (Task 2); `a2fce28`, `12166c3`, `cde7dfc` (Task 3); `872fe82`, `c242252` (Task 4); `3ac0887`, `4232223` (Task 5 code), plus the commit that adds this report |
 | Status | Tasks 1–5 complete. Everything ran on the local Docker stack (PostgreSQL 16, Spark container, `omop-hades`, WebAPI and ATLAS) on the project machine. Nothing is deployed on AWS. |

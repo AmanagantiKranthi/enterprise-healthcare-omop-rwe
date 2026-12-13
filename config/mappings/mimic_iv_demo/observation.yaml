@@ -13,7 +13,8 @@ tested:                             # implemented in omop_lakehouse.omop (Week 4
     expected values written before the build; 2 rebuilds identical. OMOP build gates PASS
     (docs/evidence/omop_cdm_mimic.md).
 review:
-  reviewed_by: mentor, under the project owner's delegation of 2026-12-03 ("all approvals granted", Week 4 plan)
+  reviewed_by: Claude (AI assistant)
+  approved_by: project owner, blanket approval of 2026-12-03 for Milestone 4; no item-by-item human review recorded
   reviewed_on: "2026-12-03"
   approved_decisions: [EV-1, EV-2, EV-3, OB-1, OB-2, OB-3, OB-4, OB-5]
   basis: >-

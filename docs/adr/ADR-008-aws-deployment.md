@@ -1,10 +1,13 @@
 # ADR-008: AWS deployment — account, identity, encryption, storage, audit and cost guardrails
 
-- Status: AW-1 to AW-9 and AW-11 Accepted (2026-12-05, delegated by the project owner: "all approvals granted, go
-  ahead"); AW-12 Accepted 2026-12-08 (both sources verified on Glue); AW-10 Accepted 2026-12-08 (CDM and Gold marts verified
-  on Redshift). Closes the open item of ADR-003 (Glue 5.1 vs 6.0).
-- Deciders: project owner (delegated), mentor
-- Scope: Week 7 (Phase D). The local platform (Weeks 1–6) stays the reference; AWS runs the same code.
+- Status: AW-1 to AW-9 and AW-11 Accepted (2026-12-05); AW-12 Accepted 2026-12-08 (both sources verified on
+  Glue); AW-10 Accepted 2026-12-08 (CDM and Gold marts verified on Redshift). Closes the open item of ADR-003
+  (Glue 5.1 vs 6.0).
+- Decided by: Claude (AI assistant), under the project owner's blanket approval for Milestone 7; no item-by-item
+  owner review recorded. The owner holds the AWS account and handled every sign-in, MFA device and credential
+- Author and implementer: Claude (AI assistant); roles per milestone in `docs/project_roles.md`
+- Scope: Milestone 7, Phase D (2026-12-05 to 2026-12-13; called Week 7 in older documents). The local platform
+  (Milestones 1–6) stays the reference; AWS runs the same code.
 
 ## Context
 

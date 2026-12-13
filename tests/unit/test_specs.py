@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import pytest
+import yaml
 
+from omop_lakehouse.common.paths import repo_root
 from omop_lakehouse.common.specs import SpecError, check_lookup, constant_concept, load_spec
 
 
@@ -17,12 +19,26 @@ def test_week3_specs_are_reviewed_and_tested(table, version):
 
 @pytest.mark.parametrize("table", ["observation_period", "procedure_occurrence", "measurement", "observation",
                                    "drug_exposure", "death", "condition_era", "drug_era"])
-def test_week4_specs_are_reviewed_under_the_delegation(table):
+def test_week4_specs_record_ai_review_and_owner_approval(table):
     spec = load_spec("mimic_iv_demo", table)
     assert spec["status"] == "tested" and spec["tested"]["commit"] == "bec507c"
-    assert spec["review"]["reviewed_by"].startswith("mentor, under the project owner's delegation")
+    assert spec["review"]["reviewed_by"] == "Claude (AI assistant)"
+    assert spec["review"]["approved_by"].startswith("project owner, blanket approval of 2026-12-03")
     decided = {d["id"] for d in spec.get("decisions", [])}
     assert set(spec["review"]["approved_decisions"]) <= decided | {"O-1", "O-2", "O-3"}
+
+
+def test_every_spec_names_its_reviewer_and_approver():
+    """docs/project_roles.md: a spec reviewed by the AI assistant must also name the owner's approval."""
+    specs = [(path, yaml.safe_load(path.read_text(encoding="utf-8")))
+             for path in sorted((repo_root() / "config" / "mappings").glob("*/*.yaml"))]
+    specs = [(path, spec) for path, spec in specs if isinstance(spec, dict) and "spec" in spec]
+    assert len(specs) >= 40
+    for path, spec in specs:
+        review = spec["review"]
+        assert review["reviewed_by"] in {"project owner", "Claude (AI assistant)"}, path.name
+        if review["reviewed_by"] == "Claude (AI assistant)":
+            assert review["approved_by"].startswith("project owner"), path.name
 
 
 def test_draft_spec_is_refused(tmp_path, monkeypatch):

@@ -7,7 +7,8 @@ version: 1.1.0
 changes:
   - {version: 1.1.0, date: "2026-12-05", change: "CV-3 revised (a claim is one visit, so every event of a claim has the claim's visit); ID rule text now states the implemented order (the 1.0.0 text named a non-unique order; found by the SQL reconciliation)"}
 review:
-  reviewed_by: project owner (delegated)
+  reviewed_by: Claude (AI assistant)
+  approved_by: project owner, blanket approval of 2026-12-04 for Milestone 6; no item-by-item human review recorded
   reviewed_on: "2026-12-04"
   approved_decisions: [CE-1, CE-2, CE-3, CV-3, CD-1]
   basis: "ADR-007; profiling of Sample 1 2026-12-04"

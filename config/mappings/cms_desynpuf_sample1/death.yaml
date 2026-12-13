@@ -5,7 +5,8 @@ source: cms_desynpuf_sample1
 status: reviewed
 version: 1.0.0
 review:
-  reviewed_by: project owner (delegated)
+  reviewed_by: Claude (AI assistant)
+  approved_by: project owner, blanket approval of 2026-12-04 for Milestone 6; no item-by-item human review recorded
   reviewed_on: "2026-12-04"
   approved_decisions: [CDE-1]
   basis: "ADR-007; profiling of Sample 1 2026-12-04"

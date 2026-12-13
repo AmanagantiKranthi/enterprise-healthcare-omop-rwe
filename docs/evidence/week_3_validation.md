@@ -3,7 +3,7 @@
 | Item | Value |
 | --- | --- |
 | Date | 2026-12-03 |
-| Scope | Week 3 deliverables, commits `2c99925` … `e274631` (report `docs/reports/week_3_report.md`) |
+| Scope | Week 3 deliverables, commits `2c99925` … `e274631` (report `docs/reports/2026-12-03_m3_mimic_cdm_pyspark.md`) |
 | Method | 1. Static audit of the committed documents against the evidence, the code and the Git history. 2. End-to-end rerun of `docs/runbooks/pipeline_mimic_iv_demo.md` on the project machine, compared with the committed evidence. |
 | Result | **PASS** after 3 corrections to documents (section 1.1); no code or data change needed |
 

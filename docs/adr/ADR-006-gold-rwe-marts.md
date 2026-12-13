@@ -1,7 +1,9 @@
 # ADR-006: Gold marts for descriptive RWE analytics
 
-- Status: Accepted (2026-12-04, delegated by the project owner: "take my full system remote … do the project")
-- Deciders: project owner (delegated), mentor
+- Status: Accepted (2026-12-04)
+- Decided by: Claude (AI assistant), under the project owner's blanket approval for Milestone 5; no item-by-item
+  owner review recorded
+- Author and implementer: Claude (AI assistant); roles per milestone in `docs/project_roles.md`
 
 ## Context
 
