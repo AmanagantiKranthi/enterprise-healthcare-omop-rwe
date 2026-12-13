@@ -1,0 +1,43 @@
+# Lint and unit tests on every push to main and every pull request.
+# Same versions as the local Spark container and AWS Glue 5.1: Python 3.11, Java 17, PySpark 3.5.6.
+# No data, vocabulary or credentials are needed: the unit tests use small synthetic fixtures; the two tests that need
+# a throwaway PostgreSQL are skipped unless OMOP_TEST_PG=1.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  lint-and-test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install pinned dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt -r requirements-dev.txt -r docker/spark/requirements-spark.txt
+
+      - name: Lint (ruff, rules in pyproject.toml)
+        run: ruff check scripts src tests
+
+      - name: Unit tests
+        env:
+          PYTHONPATH: src
+          PYSPARK_PYTHON: python
+        run: python -m pytest -q tests/unit

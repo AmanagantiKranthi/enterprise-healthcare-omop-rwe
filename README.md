@@ -5,7 +5,74 @@ Bronze → Silver → OMOP CDM v5.4 → data quality gate → Gold, with OHDSI t
 (Athena, WhiteRabbit, Rabbit-in-a-Hat, Usagi, Achilles, DataQualityDashboard, ATLAS) and an
 AWS deployment path (S3, Glue, Glue Data Catalog, Redshift, Terraform).
 
-> Status: **Week 7 complete (2026-12-13, report: `docs/reports/week_7_report.md`)** — the same pipeline runs on AWS (`ap-south-1`, all in Terraform): Silver → OMOP CDM on Glue 5.1 Flex with the local fingerprints for both sources, a Redshift Serverless Gold warehouse whose CDM loads, T2DM cohort and Gold marts equal the local PostgreSQL build, KMS and TLS-only storage, CloudTrail, alerts for root use, failed Glue runs and Redshift compute, and 0 IAM Access Analyzer findings; USD 2.67 spent to 2026-12-13. Week 6: claims CDM (`docs/reports/week_6_report.md`). Week 8 (Phase E) in progress: security and privacy controls (`docs/security/security_and_privacy.md`), interview preparation (`docs/interview/interview_prep.md`), then the AWS teardown (`docs/runbooks/aws_teardown.md`).
+[![ci](https://github.com/AmanagantiKranthi/enterprise-healthcare-omop-rwe/actions/workflows/ci.yml/badge.svg)](https://github.com/AmanagantiKranthi/enterprise-healthcare-omop-rwe/actions/workflows/ci.yml)
+
+> Status: **Weeks 1–7 complete; Week 8 in progress** (security and privacy controls and interview preparation done;
+> mock interviews and the AWS teardown remain). Weekly reports: `docs/reports/`. A portfolio project on open,
+> de-identified and synthetic data: no PHI, and no HIPAA compliance claim (`docs/security/security_and_privacy.md`).
+
+## At a glance
+
+| Area | What is here |
+| --- | --- |
+| Sources | MIMIC-IV Clinical Database Demo 2.2 (EHR, de-identified, 100 patients); CMS DE-SynPUF Sample 1 (claims, synthetic, 116,352 beneficiaries); Athena vocabularies (release v5.0 29-AUG-26, 137 million rows, no CPT-4) |
+| OMOP CDM 5.4 | `cdm_mimic` (12 tables) and `cdm_synpuf` (16 tables, 63 million rows), built with PySpark from versioned source-to-target specs (`config/mappings/`) |
+| Proof the ETL is right | Each ETL restated independently in SQL and compared row by row (0 rows differ); golden test against ETL-CMS; strict primary and foreign keys; Achilles and DataQualityDashboard with every failure explained |
+| OHDSI tools | WhiteRabbit, Rabbit-in-a-Hat (generated from the specs), Usagi, Athena, Achilles, DataQualityDashboard, WebAPI and ATLAS |
+| RWE | Type 2 diabetes cohort as code (CIRCE JSON in Git, generated through WebAPI, checked by a second SQL implementation); descriptive Gold mart and report with small-cell suppression |
+| AWS | Terraform in `ap-south-1`: S3 per layer with KMS, Glue 5.1 Flex running the same code, Redshift Serverless Gold warehouse, CloudTrail, alerts; every AWS output equals the local build; USD 2.67 to 2026-12-13 |
+| Engineering | Idempotent runs with manifests and atomic publish, quarantine, persistent surrogate keys, 201 unit tests and ruff (security rules) in CI, 8 architecture decision records |
+
+## Architecture
+
+```mermaid
+flowchart LR
+  subgraph SRC[Sources]
+    M[MIMIC-IV Demo 2.2<br/>EHR]
+    C[CMS DE-SynPUF<br/>claims]
+    A[Athena<br/>vocabularies]
+  end
+  M --> B[Bronze<br/>files as received<br/>SHA-256 ledger]
+  C --> B
+  B --> S[Silver<br/>typed, rules,<br/>quarantine]
+  A --> V[Vocabulary<br/>snapshot]
+  S --> O[OMOP CDM 5.4<br/>cdm_mimic, cdm_synpuf]
+  V --> O
+  O --> Q[Quality gate<br/>reconciliation, golden test,<br/>Achilles, DQD]
+  O --> W[WebAPI / ATLAS<br/>T2DM cohort as code]
+  W --> G[Gold RWE mart<br/>suppressed report]
+  O -. same code .-> AWS[AWS: S3 + KMS, Glue 5.1,<br/>Redshift Serverless,<br/>CloudTrail, alerts, Terraform]
+```
+
+Local first (Docker: PostgreSQL 16, Spark 3.5.6 container, OHDSI HADES, WebAPI/ATLAS), then the same pipeline on
+AWS (ADR-008). The full component list and evidence for each part are in the table below.
+
+## Repository layout
+
+| Path | Contents |
+| --- | --- |
+| `config/` | Source registry with checksums, lakehouse layer settings, mapping specs (STCM), cohort definitions, quality rules |
+| `src/omop_lakehouse/` | The pipeline: ingestion (Bronze), Silver, OMOP builds, quality checks, storage (local or S3) |
+| `scripts/` | Command-line steps: downloads, database setup, vocabulary, WhiteRabbit/Usagi helpers, WebAPI, cohorts, RWE, AWS |
+| `sql/` | Official OHDSI DDL (vendored, rendered per schema), cohort SQL, Gold marts (PostgreSQL and Redshift) |
+| `infra/terraform/`, `glue_jobs/` | AWS infrastructure and the Glue entry script |
+| `docker/`, `ohdsi/` | Container definitions; Achilles, DQD and ATLAS setup |
+| `mappings/` | Usagi decisions, custom concepts, Rabbit-in-a-Hat design document |
+| `tests/` | Unit and integration tests |
+| `docs/` | ADRs, runbooks, evidence, quality reviews, analyses, reports, security, interview preparation |
+
+## Run it
+
+| Step | Runbook |
+| --- | --- |
+| 1. Environment and sources | Quick start below; `docs/environment.md` |
+| 2. Databases, DDL, vocabulary | `docs/runbooks/cdm_ddl_execution_order.md` |
+| 3. MIMIC demo: Bronze → Silver → CDM → quality | `docs/runbooks/pipeline_mimic_iv_demo.md` |
+| 4. Claims: DE-SynPUF → CDM → quality | `docs/runbooks/pipeline_cms_desynpuf.md` |
+| 5. Mapping work (WhiteRabbit, Usagi, specs) | `docs/runbooks/mapping_workflow.md` |
+| 6. WebAPI and ATLAS, cohort | `docs/runbooks/atlas_webapi.md` |
+| 7. RWE mart and report | `docs/runbooks/rwe_t2dm.md` |
+| 8. AWS: infrastructure, Glue, Redshift, teardown | `infra/terraform/README.md`, `docs/runbooks/aws_glue.md`, `docs/runbooks/aws_redshift.md`, `docs/runbooks/aws_teardown.md` |
 
 ## Evidence table
 
@@ -96,3 +163,10 @@ See `docs/adr/`.
 | Data quality reviews | `docs/quality/` |
 | RWE analyses (descriptive) | `docs/analysis/` |
 | Interview preparation | `docs/interview/interview_prep.md` |
+
+## License
+
+The project's own code and documentation: Apache License 2.0 (`LICENSE`), the same licence as the OHDSI tools and the
+OHDSI DDL vendored under `sql/ddl/` (`sql/ddl/PROVENANCE.md`). Datasets and vocabularies are not part of the
+repository and keep their own terms: MIMIC-IV Demo (ODbL 1.0), CMS DE-SynPUF (CMS public use file), Athena
+vocabularies (Athena terms of use; CPT-4 needs a UMLS licence and is not used).
