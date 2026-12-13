@@ -109,3 +109,6 @@ desktop.ini
 # DatabaseConnector (OHDSI R) error reports hold SQL and session details; the R scripts write them in their
 # git-ignored output folders, this is a safety net
 errorReportSql*.txt
+
+# Terraform override files (used for the teardown state move, docs/runbooks/aws_teardown.md)
+*_override.tf

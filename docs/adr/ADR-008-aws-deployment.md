@@ -203,7 +203,7 @@ Glue 6.0 standard, so the price does not argue for an early Spark 4 migration (A
   `force_destroy_buckets = true`. Decision 2026-12-13 (project owner): keep the stack until the end of Week 8, for
   interview preparation on the live system (about USD 3 per month: two KMS keys, the secret, storage), then
   `terraform destroy` and delete the Redshift log groups `/aws/redshift/omop-lakehouse-dev/*`, which Redshift created
-  outside Terraform. This replaces the "destroy at the end of Week 7" of AW-7.
+  outside Terraform (`docs/runbooks/aws_teardown.md`). This replaces the "destroy at the end of Week 7" of AW-7.
 
 ## References
 

@@ -5,7 +5,7 @@ Bronze → Silver → OMOP CDM v5.4 → data quality gate → Gold, with OHDSI t
 (Athena, WhiteRabbit, Rabbit-in-a-Hat, Usagi, Achilles, DataQualityDashboard, ATLAS) and an
 AWS deployment path (S3, Glue, Glue Data Catalog, Redshift, Terraform).
 
-> Status: **Week 6 complete (2026-12-05, report: `docs/reports/week_6_report.md`)** — CMS DE-SynPUF Sample 1 (synthetic claims) runs Bronze → Silver → OMOP CDM 5.4 `cdm_synpuf` (16 tables, 63,041,898 rows) next to the MIMIC CDM; the claims ETL is checked by a golden test against ETL-CMS, a full SQL restatement (0 rows differ) and strict keys; Achilles and DataQualityDashboard run on it (every failed check explained); WebAPI serves both CDMs, and the Week 5 Type 2 diabetes cohort and report run unchanged on both. Week 5: WebAPI/ATLAS, cohort as code, Gold mart (`docs/reports/week_5_report.md`). Week 7 (AWS) in progress: the Terraform foundation (KMS, S3, CloudTrail, budget) is deployed in `ap-south-1`, and both sources (MIMIC demo, SynPUF Sample 1) run Silver → OMOP CDM on AWS Glue with the same fingerprints as the local runs, and the CDM, the vocabulary tables the Gold SQL needs, the T2DM cohort and the Gold marts are in Redshift Serverless, each checked against the local build (ADR-008). Alerts for root use, failed Glue runs and Redshift compute are live. The policy review (IAM Access Analyzer) and the cost evidence are done. Next: teardown.
+> Status: **Week 7 complete (2026-12-13, report: `docs/reports/week_7_report.md`)** — the same pipeline runs on AWS (`ap-south-1`, all in Terraform): Silver → OMOP CDM on Glue 5.1 Flex with the local fingerprints for both sources, a Redshift Serverless Gold warehouse whose CDM loads, T2DM cohort and Gold marts equal the local PostgreSQL build, KMS and TLS-only storage, CloudTrail, alerts for root use, failed Glue runs and Redshift compute, and 0 IAM Access Analyzer findings; USD 2.67 spent to 2026-12-13. Week 6: claims CDM (`docs/reports/week_6_report.md`). Week 8 (Phase E) in progress: security and privacy controls (`docs/security/security_and_privacy.md`), interview preparation (`docs/interview/interview_prep.md`), then the AWS teardown (`docs/runbooks/aws_teardown.md`).
 
 ## Evidence table
 
@@ -46,7 +46,8 @@ AWS deployment path (S3, Glue, Glue Data Catalog, Redshift, Terraform).
 | Gold warehouse on Amazon Redshift Serverless (4 RPU, private, Data API only, admin secret managed by Redshift, daily usage limit): official OHDSI Redshift DDL; vocabulary (`concept`, `concept_ancestor`, `vocabulary`) from the Athena files; both CDMs from the Glue output (COPY Parquet through manifests); T2DM cohort and Gold marts | Yes | Yes: unit tests for DDL handling, SQL splitting, manifests, gzip parts and the comparison | — | Yes: every table's rows equal to the Athena file / local PostgreSQL (3 vocabulary, 12 MIMIC, 16 SynPUF tables); cohort 9/9 and mart 81/81 aggregates equal to PostgreSQL on both sources; 2,880 RPU-seconds (USD 0.34) for the whole run | `infra/terraform/envs/dev/redshift.tf`, `scripts/aws_redshift.py`, `sql/gold/rwe_t2dm_redshift.sql`, `docs/evidence/aws/redshift_*.md`, `docs/runbooks/aws_redshift.md`, ADR-008 AW-10 |
 | Alerts on AWS: SNS topic e-mailed to the owner; root-user use (CloudTrail to CloudWatch Logs, metric filter and alarm, CIS CloudWatch.1 pattern), failed Glue runs (EventBridge), Redshift compute above 1 RPU-hour in 30 minutes (alarm) | Yes | Yes: the deployed filter and rule patterns tested against sample events; 15/15 checks pass; test alarm e-mail received | — | Yes | `infra/terraform/envs/dev/monitoring.tf`, `scripts/aws_monitoring_check.py`, `docs/evidence/aws/monitoring.md`, ADR-008 |
 | Security and cost review on AWS: every project policy (16) checked with IAM Access Analyzer `ValidatePolicy`; cost per service and record type from Cost Explorer | Yes | Yes: unit tests for the helpers | — | Yes: 0 findings after fixing 2 (a redundant ARN, a condition operator); USD 2.67 for the month to 2026-12-13 incl. GST | `scripts/aws_review.py`, `docs/evidence/aws/iam_review.md`, `docs/evidence/aws/cost.md`, ADR-008 |
-| AWS foundation in Terraform (`ap-south-1`): 2 customer managed KMS keys, 6 private S3 buckets (bronze, silver, cdm, artifacts, tfstate, audit), multi-region CloudTrail trail, USD 20 monthly budget; remote state in S3 with a lock file; deployer group with IAM limited to the project's path | Yes | Yes: plan reviewed (48 to add); after the apply: trail logging, key rotation on, an SSE-S3 upload denied, a default upload stored with SSE-KMS, `terraform plan` "No changes" from local and from remote state | — | Yes (foundation only: no data, Glue or Redshift yet) | `infra/terraform/`, `docs/evidence/aws_foundation.md`, ADR-008 |
+| Security and privacy controls: HIPAA Security Rule technical safeguards (164.312) mapped to the implemented controls, privacy rules, secrets, detection and the known gaps (no compliance claim) | Yes | Each control points to the evidence that checked it | Yes | Yes | `docs/security/security_and_privacy.md` |
+| AWS foundation in Terraform (`ap-south-1`): 2 customer managed KMS keys, 6 private S3 buckets (bronze, silver, cdm, artifacts, tfstate, audit), multi-region CloudTrail trail, USD 20 monthly budget; remote state in S3 with a lock file; deployer group with IAM limited to the project's path | Yes | Yes: plan reviewed (48 to add); after the apply: trail logging, key rotation on, an SSE-S3 upload denied, a default upload stored with SSE-KMS, `terraform plan` "No changes" from local and from remote state | — | Yes | `infra/terraform/`, `docs/evidence/aws_foundation.md`, ADR-008 |
 
 ## Data sources
 
@@ -84,3 +85,14 @@ Database steps (schemas, DDL, reference loads, keys): `docs/runbooks/cdm_ddl_exe
 ## Architecture decisions
 
 See `docs/adr/`.
+
+## Documentation
+
+| Topic | Where |
+| --- | --- |
+| Weekly reports | `docs/reports/` |
+| Runbooks (pipelines, ATLAS/WebAPI, AWS Glue, Redshift, teardown) | `docs/runbooks/` |
+| Security and privacy | `docs/security/security_and_privacy.md` |
+| Data quality reviews | `docs/quality/` |
+| RWE analyses (descriptive) | `docs/analysis/` |
+| Interview preparation | `docs/interview/interview_prep.md` |
