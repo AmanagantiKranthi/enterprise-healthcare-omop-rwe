@@ -9,6 +9,7 @@
 #   capture for sources that are re-delivered as full files.
 # - Chain of custody: the file's SHA-256 must equal the download manifest, and the rows written must equal the
 #   row count recorded by scripts/validate_sources.py (Week 1). A failed batch is removed and not put in the ledger.
+# - format: csv (default) or ndjson. ndjson keeps each FHIR resource as its raw JSON text, see mimic_iv_fhir_demo.
 
 sources:
   mimic_iv_demo:
@@ -69,3 +70,18 @@ sources:
       - {path: DE_0/DE1_0_2008_to_2010_Carrier_Claims_Sample_0A.csv, table: carrier_claims_a}
       - {path: DE_0/DE1_0_2008_to_2010_Carrier_Claims_Sample_0B.csv, table: carrier_claims_b}
       - {path: DE_0/DE1_0_2008_to_2010_Prescription_Drug_Events_Sample_0.csv, table: prescription_drug_events}
+
+  # MIMIC-IV Clinical Database Demo on FHIR 2.1.0 (PhysioNet, ODbL-1.0): FHIR R4 bulk-data NDJSON, one resource per
+  # line and one resourceType per file (checked on 2026-12-13: 30 files, every resource has an id, no duplicate id
+  # within a file). Each line is kept as raw JSON text in resource_json, with resource_type, resource_id and
+  # _source_line; no schema inference (resources are nested and vary by row, and inference would turn FHIR decimals
+  # into doubles). Flattening happens in Silver. Tables are named from the profile, e.g. MimicEncounterED.ndjson.gz
+  # → mimic_encounter_ed.
+  mimic_iv_fhir_demo:
+    landing: data/landing/mimic_iv_fhir_demo
+    manifest: data/landing/_manifests/mimic_iv_fhir_demo.json
+    rowcounts: data/landing/_manifests/mimic_iv_fhir_demo.rowcounts.json
+    format: ndjson
+    files:
+      - glob: fhir/*.ndjson.gz
+        table: "{snake}"
