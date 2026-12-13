@@ -7,38 +7,40 @@ AWS deployment path (S3, Glue, Glue Data Catalog, Redshift, Terraform).
 
 [![ci](https://github.com/AmanagantiKranthi/enterprise-healthcare-omop-rwe/actions/workflows/ci.yml/badge.svg)](https://github.com/AmanagantiKranthi/enterprise-healthcare-omop-rwe/actions/workflows/ci.yml)
 
-> Status: **Weeks 1–7 complete; Week 8 in progress** (security and privacy controls and interview preparation done;
-> mock interviews and the AWS teardown remain). Weekly reports: `docs/reports/`. A portfolio project on open,
+> Status: **Weeks 1–7 complete; Week 8 in progress** (security and privacy controls, interview preparation and the
+> FHIR R4 track done; mock interviews and the AWS teardown remain). Weekly reports: `docs/reports/`. A portfolio project on open,
 > de-identified and synthetic data: no PHI, and no HIPAA compliance claim (`docs/security/security_and_privacy.md`).
 
 ## At a glance
 
 | Area | What is here |
 | --- | --- |
-| Sources | MIMIC-IV Clinical Database Demo 2.2 (EHR, de-identified, 100 patients); CMS DE-SynPUF Sample 1 (claims, synthetic, 116,352 beneficiaries); Athena vocabularies (release v5.0 29-AUG-26, 137 million rows, no CPT-4) |
-| OMOP CDM 5.4 | `cdm_mimic` (12 tables) and `cdm_synpuf` (16 tables, 63 million rows), built with PySpark from versioned source-to-target specs (`config/mappings/`) |
-| Proof the ETL is right | Each ETL restated independently in SQL and compared row by row (0 rows differ); golden test against ETL-CMS; strict primary and foreign keys; Achilles and DataQualityDashboard with every failure explained |
+| Sources | MIMIC-IV Clinical Database Demo 2.2 (EHR, de-identified, 100 patients) and the same patients as FHIR R4 (MIMIC-IV Demo on FHIR 2.1.0); CMS DE-SynPUF Sample 1 (claims, synthetic, 116,352 beneficiaries); Athena vocabularies (release v5.0 29-AUG-26, 137 million rows, no CPT-4) |
+| OMOP CDM 5.4 | `cdm_mimic` and `cdm_mimic_fhir` (12 tables each: the same patients from CSV and from FHIR) and `cdm_synpuf` (16 tables, 63 million rows), built with PySpark from versioned source-to-target specs (`config/mappings/`) |
+| Proof the ETL is right | Each ETL restated independently in SQL and compared row by row (0 rows differ); the CSV-built and FHIR-built CDMs reconciled row by row (0 unexplained rows, each difference traced to a decision or a source difference); golden test against ETL-CMS; strict primary and foreign keys; Achilles and DataQualityDashboard with every failure explained |
 | OHDSI tools | WhiteRabbit, Rabbit-in-a-Hat (generated from the specs), Usagi, Athena, Achilles, DataQualityDashboard, WebAPI and ATLAS |
 | RWE | Type 2 diabetes cohort as code (CIRCE JSON in Git, generated through WebAPI, checked by a second SQL implementation); descriptive Gold mart and report with small-cell suppression |
 | AWS | Terraform in `ap-south-1`: S3 per layer with KMS, Glue 5.1 Flex running the same code, Redshift Serverless Gold warehouse, CloudTrail, alerts; every AWS output equals the local build; USD 2.67 to 2026-12-13 |
-| Engineering | Idempotent runs with manifests and atomic publish, quarantine, persistent surrogate keys, 201 unit tests and ruff (security rules) in CI, 8 architecture decision records |
+| Engineering | Idempotent runs with manifests and atomic publish, quarantine, persistent surrogate keys, 254 unit tests passing in CI (2 more need PostgreSQL) with ruff (security rules), 9 architecture decision records |
 
 ## Architecture
 
 ```mermaid
 flowchart LR
   subgraph SRC[Sources]
-    M[MIMIC-IV Demo 2.2<br/>EHR]
+    M[MIMIC-IV Demo 2.2<br/>EHR CSV]
+    F[MIMIC-IV Demo on FHIR<br/>FHIR R4 NDJSON]
     C[CMS DE-SynPUF<br/>claims]
     A[Athena<br/>vocabularies]
   end
   M --> B[Bronze<br/>files as received<br/>SHA-256 ledger]
+  F --> B
   C --> B
-  B --> S[Silver<br/>typed, rules,<br/>quarantine]
+  B --> S[Silver<br/>typed, rules,<br/>quarantine,<br/>FHIR adapter]
   A --> V[Vocabulary<br/>snapshot]
-  S --> O[OMOP CDM 5.4<br/>cdm_mimic, cdm_synpuf]
+  S --> O[OMOP CDM 5.4<br/>cdm_mimic, cdm_mimic_fhir,<br/>cdm_synpuf]
   V --> O
-  O --> Q[Quality gate<br/>reconciliation, golden test,<br/>Achilles, DQD]
+  O --> Q[Quality gate<br/>reconciliation, CSV vs FHIR,<br/>golden test, Achilles, DQD]
   O --> W[WebAPI / ATLAS<br/>T2DM cohort as code]
   W --> G[Gold RWE mart<br/>suppressed report]
   O -. same code .-> AWS[AWS: S3 + KMS, Glue 5.1,<br/>Redshift Serverless,<br/>CloudTrail, alerts, Terraform]
@@ -68,6 +70,7 @@ AWS (ADR-008). The full component list and evidence for each part are in the tab
 | 1. Environment and sources | Quick start below; `docs/environment.md` |
 | 2. Databases, DDL, vocabulary | `docs/runbooks/cdm_ddl_execution_order.md` |
 | 3. MIMIC demo: Bronze → Silver → CDM → quality | `docs/runbooks/pipeline_mimic_iv_demo.md` |
+| 3b. MIMIC demo on FHIR → `cdm_mimic_fhir` → CSV vs FHIR reconciliation | `docs/runbooks/pipeline_mimic_iv_fhir_demo.md` |
 | 4. Claims: DE-SynPUF → CDM → quality | `docs/runbooks/pipeline_cms_desynpuf.md` |
 | 5. Mapping work (WhiteRabbit, Usagi, specs) | `docs/runbooks/mapping_workflow.md` |
 | 6. WebAPI and ATLAS, cohort | `docs/runbooks/atlas_webapi.md` |
@@ -91,6 +94,8 @@ AWS (ADR-008). The full component list and evidence for each part are in the tab
 | OMOP CDM 5.4 `cdm_mimic` from Silver + vocabulary snapshot: 12 tables (CDM_SOURCE, PERSON, OBSERVATION_PERIOD, VISIT_OCCURRENCE, CONDITION_OCCURRENCE, PROCEDURE_OCCURRENCE, MEASUREMENT, OBSERVATION, DRUG_EXPOSURE, DEATH, CONDITION_ERA, DRUG_ERA); routing by the target's domain (D6), Device/Episode counted not written (D7); gates before publishing; atomic PostgreSQL reload through a shadow schema | Yes | Yes: Demo: 1 / 100 / 100 / 275 / 3,945 / 789 / 107,779 / 2,040 / 18,163 / 31 / 3,469 / 7,683 rows, PostgreSQL = Parquet, gates PASS; concept_id 0 under 5% in every event table; PK 23/23, FK 156/156 strict | Yes | — | `src/omop_lakehouse/omop/`, `docs/evidence/omop_cdm_mimic.md` |
 | Reconciliation of `cdm_mimic`: expected values from earlier evidence (mapping-rate projection, row counts, profile); every row of every table recomputed in SQL on the COPY-loaded staging schema and compared both ways; PostgreSQL = Parquet = build fingerprints; reruns identical; specs move to tested only after it passes | Yes | Yes: unit tests (SQL run in Spark SQL; the same SQL also on PostgreSQL 16); Demo: 36/36 checks PASS (14 SQL comparisons with 0 differences) | Yes | — | `src/omop_lakehouse/quality/reconcile.py`, `config/quality/reconciliation.yaml`, `docs/evidence/reconciliation_mimic_iv_demo.md` |
 | OHDSI data quality on `cdm_mimic`: Achilles 1.7.2 and DataQualityDashboard 2.9.1 in the `omop-hades` image (official `ohdsi/broadsea-hades:1.19.0` pinned by digest + DQD 2.9.1); failures reviewed | Yes | Yes: evidence-report unit tests; Demo (12 tables): Achilles 310 analyses, 0 cells below 5; DQD 2,384 checks, 38 failed (each explained), 0 errors | Yes | — | `ohdsi/`, `docker/hades/Dockerfile`, `docs/evidence/dqd_cdm_mimic.md`, `docs/quality/dqd_cdm_mimic_review.md` |
+| FHIR R4 track: MIMIC-IV Demo on FHIR 2.1.0 (30 NDJSON files) → Bronze (raw JSON per resource) → Silver FHIR adapter (six MIMIC-shaped tables, the same checks) → `cdm_mimic_fhir` from 12 delta specs (FH-* decisions) | Yes | Yes: 928,935 resources validated; Bronze 30/30; Silver 6/6 PASS, 0 quarantined, rows equal to the CSV Silver tables; every OMOP gate PASS, PK 23/23, FK 156/156 strict, same fingerprints after the rebuild; unit tests for validation, Bronze, the adapter and the build | Yes | — | `src/omop_lakehouse/silver/fhir.py`, `src/omop_lakehouse/omop/fhir_cdm.py`, `config/mappings/mimic_iv_fhir_demo/`, `docs/evidence/omop_cdm_mimic_fhir.md`, `docs/runbooks/pipeline_mimic_iv_fhir_demo.md`, ADR-009 |
+| Cross-format reconciliation `cdm_mimic` (CSV) vs `cdm_mimic_fhir` (FHIR): every row of 11 tables is identical, paired by causes that hold for every differing field (maximum 1:1 matching), one-sided by category or derived; each cause names its decision or `source` | Yes | Yes: 0 unexplained rows (e.g. measurement 90,750 identical + 17,029 explained pairs, drug_exposure 14,566 + 3,597); 13 unit tests, including the real config resolved by Spark against the CDM DDL | Yes | — | `src/omop_lakehouse/quality/cross_format.py`, `config/quality/cross_format.yaml`, `docs/evidence/reconcile_cdm_mimic_vs_cdm_mimic_fhir.md` |
 | OMOP CDM DDL in 9 PostgreSQL schemas (official OHDSI 5.4/5.3 DDL + patch P-001) | Yes | Yes: 7 of 7 CDM schemas have the expected tables | Yes | — | `docs/evidence/schema_inventory.md`, `docs/runbooks/cdm_ddl_execution_order.md` |
 | Athena vocabulary bundle provenance (v20260829; since Week 4 the bundle with Cancer Modifier and ICDO3) | Yes | Yes: zip SHA-256 recorded; 12 of 12 files match the zip by name, size and CRC-32 | Yes | — | `docs/evidence/vocab_bundle_verification.md`, `config/sources/source_registry.yaml` |
 | Reference CDM load with Spark JDBC (Synthea27Nj → `ref_synthea27nj`) | Yes | Yes: 39 tables, 294,203 rows, source = database | Yes | — | `docs/evidence/ref_synthea27nj_load.md` |
@@ -121,6 +126,7 @@ AWS (ADR-008). The full component list and evidence for each part are in the tab
 | Track | Source | Nature | Access |
 | --- | --- | --- | --- |
 | A – EHR (primary) | MIMIC-IV Clinical Database Demo 2.2 | Real, de-identified | Open (ODbL) |
+| A – EHR as FHIR R4 | MIMIC-IV Clinical Database Demo on FHIR 2.1.0 (the same 100 patients) | Real, de-identified | Open (ODbL) |
 | B – Claims | CMS DE-SynPUF (DE_0 fixture, then Sample 1) | Synthetic | Open (public use) |
 | C – RWE population | Synthea, generated locally | Synthetic | Open (Apache-2.0 software) |
 | D – Reference | OHDSI Eunomia (MIMIC demo OMOP, GiBleed, Synthea27Nj) | Pre-converted OMOP | Open |
@@ -168,5 +174,5 @@ See `docs/adr/`.
 
 The project's own code and documentation: Apache License 2.0 (`LICENSE`), the same licence as the OHDSI tools and the
 OHDSI DDL vendored under `sql/ddl/` (`sql/ddl/PROVENANCE.md`). Datasets and vocabularies are not part of the
-repository and keep their own terms: MIMIC-IV Demo (ODbL 1.0), CMS DE-SynPUF (CMS public use file), Athena
+repository and keep their own terms: MIMIC-IV Demo and MIMIC-IV Demo on FHIR (ODbL 1.0), CMS DE-SynPUF (CMS public use file), Athena
 vocabularies (Athena terms of use; CPT-4 needs a UMLS licence and is not used).

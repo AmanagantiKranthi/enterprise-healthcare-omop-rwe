@@ -24,5 +24,11 @@ Every `{concept_id, domain}` in a spec must be a valid standard concept of that 
 vocabulary. `reference_candidates` are targets copied from a reference ETL that are not used until the
 validator shows they fit.
 
+Delta specs (`mimic_iv_fhir_demo/`, ADR-009): the FHIR track maps the same patients as `mimic_iv_demo`, so each of
+its specs names a base spec (`based_on`: spec and version) and lists only the fields whose rule differs
+(`fhir_changes`, each with its decision id) and the FH-* `decisions`; every other rule of the base spec applies.
+`scripts/validate_mapping_specs.py` does not read this format yet; the build and the cross-format reconciliation
+(`config/quality/cross_format.yaml`) are their checks so far.
+
 `config/mappings/coverage.yaml` is not a spec: it restates each spec's concept-matching rule in machine-readable form for
 `scripts/mapping_rate.py` (data-level mapping coverage, gated by OHDSI DataQualityDashboard thresholds).

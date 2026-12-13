@@ -33,7 +33,7 @@ Set per schema in `config/cdm/schemas.yaml` and applied by `scripts/apply_cdm_dd
 
 | Policy | Used for | Behaviour |
 | --- | --- | --- |
-| `strict` (default) | `cdm_mimic`, `cdm_synpuf`, `cdm_synthea` (built by this project) | Official FK script in one transaction; any orphan row fails the whole step |
+| `strict` (default) | `cdm_mimic`, `cdm_mimic_fhir`, `cdm_synpuf`, `cdm_synthea` (built by this project) | Official FK script in one transaction; any orphan row fails the whole step |
 | `not_valid_then_validate` | `ref_synthea27nj` (third-party reference) | Every FK created `NOT VALID`, then each FK `VALIDATE`d on its own; FKs with orphans stay `NOT VALID` (ADR-004) |
 
 A failed FK step logs PostgreSQL's message with key values removed (`Key (col)=(value not logged)`).
@@ -199,6 +199,31 @@ The shadow tables are dropped after the commit; after a failed load they stay in
 until the next run replaces them. The CDM keys are deterministic and fit `integer` (see "Known issue" below: not a
 problem for this project's own ETL).
 
+## Project ETL load: `cdm_mimic_fhir` from MIMIC-IV Demo on FHIR (run 2026-12-13)
+
+The same patients as `cdm_mimic`, built from the FHIR R4 release (ADR-009). The schemas `cdm_mimic_fhir` and
+`cdm_mimic_fhir_load` were added to `config/cdm/schemas.yaml` and rendered with `scripts/render_cdm_ddl.py`; the
+load works as for `cdm_mimic` (shadow tables in `cdm_mimic_fhir_load`, one transaction). Full pipeline:
+`docs/runbooks/pipeline_mimic_iv_fhir_demo.md`.
+
+```powershell
+.\.venv\Scripts\python.exe scripts\apply_cdm_ddl.py --step schemas
+.\.venv\Scripts\python.exe scripts\apply_cdm_ddl.py --step tables --schema cdm_mimic_fhir
+docker compose -f docker/compose.yaml --profile spark run --rm spark python3.11 -m omop_lakehouse.omop.build --source mimic_iv_fhir_demo
+.\.venv\Scripts\python.exe scripts\apply_cdm_ddl.py --step primary_keys --schema cdm_mimic_fhir
+.\.venv\Scripts\python.exe scripts\apply_cdm_ddl.py --step indices --schema cdm_mimic_fhir
+.\.venv\Scripts\python.exe scripts\apply_cdm_ddl.py --step foreign_keys --schema cdm_mimic_fhir
+docker compose -f docker/compose.yaml --profile spark run --rm spark python3.11 -m omop_lakehouse.omop.build --source mimic_iv_fhir_demo
+```
+
+| Step | Result on the project machine | Evidence |
+| --- | --- | --- |
+| Tables | 29/29 | `docs/evidence/cdm_ddl_execution_log.md` |
+| First build | FAIL, nothing published: the measurement NOT NULL/varchar gate rejected 853 rows (lab comments copied into the value; fixed in Silver, FH-M1) | run manifest `20261213T094954Z-0afdcb3c` |
+| Build and load | every gate PASS; 12 tables; PostgreSQL rows = Parquet rows | `docs/evidence/omop_cdm_mimic_fhir.md` |
+| Primary keys, indices, foreign keys (`strict`) | 23/23, 49/49 (71 statements), 156/156 | `docs/evidence/cdm_ddl_execution_log.md` |
+| Rebuild with the constraints in place | PASS, the same fingerprints as the first load | run manifest `20261213T101025Z-f770df95` |
+
 ## Troubleshooting
 
 | Symptom | Cause | Fix |
@@ -216,7 +241,7 @@ problem for this project's own ETL).
 | Schema | CDM | Table set | Tables | PKs | Indices | FKs |
 | --- | --- | --- | --- | --- | --- | --- |
 | vocab | 5.4 | vocabulary | 10 | 5 (incl. P-001) | 31 | 22 |
-| cdm_mimic, cdm_synpuf, cdm_synthea | 5.4 | clinical | 29 each | 23 | 71 | 156 (102 point at `vocab`) |
+| cdm_mimic, cdm_mimic_fhir, cdm_synpuf, cdm_synthea | 5.4 | clinical | 29 each | 23 | 71 | 156 (102 point at `vocab`) |
 | ref_synthea27nj | 5.4 | all | 39 | 28 (incl. P-001) | 102 | 178 |
 | ref_mimic_omop | 5.3 | all | 37 | 26 | 102 | 157 |
 
