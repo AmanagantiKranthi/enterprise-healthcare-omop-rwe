@@ -8,7 +8,7 @@ Decisions: `docs/adr/ADR-008-aws-deployment.md`. Region `ap-south-1`. Every reso
 | Path | Contents |
 | --- | --- |
 | `modules/secure_bucket/` | One private S3 bucket: ACLs disabled, public access blocked, versioning, SSE-KMS with S3 Bucket Keys, TLS-only policy, non-KMS uploads denied (switchable; off for `audit`), lifecycle |
-| `envs/dev/` | The `dev` stack. Foundation (Week 7 Task 2): KMS keys `data` and `audit`, buckets `bronze`, `silver`, `cdm`, `artifacts`, `tfstate`, `audit`, the CloudTrail trail and the monthly budget. `glue.tf` (Task 3): the Glue job `omop-lakehouse-dev-step` (Glue 5.1, Flex, G.1X), its role under `/omop-lakehouse/` (reads Bronze; writes Silver, CDM, artifacts) and the catalog database. `redshift.tf` (Task 4): Redshift Serverless namespace and workgroup `omop-lakehouse-dev` (4 RPU base and maximum, private, default VPC subnets, security group without inbound rules, daily usage limit 8 RPU-hours), the admin secret managed by Redshift, and the COPY role under `/omop-lakehouse/` |
+| `envs/dev/` | The `dev` stack. Foundation (Week 7 Task 2): KMS keys `data` and `audit`, buckets `bronze`, `silver`, `cdm`, `artifacts`, `tfstate`, `audit`, the CloudTrail trail and the monthly budget. `glue.tf` (Task 3): the Glue job `omop-lakehouse-dev-step` (Glue 5.1, Flex, G.1X), its role under `/omop-lakehouse/` (reads Bronze; writes Silver, CDM, artifacts) and the catalog database. `redshift.tf` (Task 4): Redshift Serverless namespace and workgroup `omop-lakehouse-dev` (4 RPU base and maximum, private, default VPC subnets, security group without inbound rules, daily usage limit 8 RPU-hours), the admin secret managed by Redshift, and the COPY role under `/omop-lakehouse/`. `monitoring.tf` (Task 5): SNS topic `omop-lakehouse-dev-alerts` (e-mail), CloudTrail to CloudWatch Logs with the root-usage metric filter and alarm, an EventBridge rule for failed Glue runs, a Redshift compute alarm |
 
 ## Who runs it
 
@@ -54,6 +54,13 @@ moved to the `tfstate` bucket (key `envs/dev/terraform.tfstate`) with
 `terraform init -migrate-state -force-copy -backend-config=backend.tfbackend`. The S3 backend locks with a `.tflock`
 object (`use_lockfile = true`; no DynamoDB table). `kms_key_id` must name the data key: with `encrypt = true` alone the
 backend asks for SSE-S3, which the bucket policy denies.
+
+## Alert e-mail
+
+After an apply that creates the e-mail subscription, open "AWS Notification - Subscription Confirmation" (sender
+`no-reply@sns.amazonaws.com`) and confirm within 48 hours: SNS deletes unconfirmed subscriptions after that, and the
+next `terraform plan` shows the subscription to be created again. Check the whole alert path with
+`scripts/aws_monitoring_check.py` (`--send-test` sends one test alarm e-mail).
 
 ## Teardown
 

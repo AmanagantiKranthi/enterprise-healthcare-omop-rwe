@@ -9,11 +9,15 @@ resource "aws_cloudtrail" "main" {
   enable_log_file_validation    = true
   kms_key_id                    = aws_kms_key.audit.arn
 
+  # Also to CloudWatch Logs, for the root-usage alarm (monitoring.tf). CloudTrail needs the ":*" suffix.
+  cloud_watch_logs_group_arn = "${aws_cloudwatch_log_group.trail.arn}:*"
+  cloud_watch_logs_role_arn  = aws_iam_role.trail_logs.arn
+
   event_selector {
     read_write_type           = "All"
     include_management_events = true
   }
 
   # The bucket policy and the key policy must allow CloudTrail before the trail is created.
-  depends_on = [module.audit_bucket]
+  depends_on = [module.audit_bucket, aws_iam_role_policy.trail_logs]
 }

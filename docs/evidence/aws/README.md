@@ -11,6 +11,8 @@ Written by `scripts/aws_glue.py` (ADR-008 AW-12).
 - `redshift_vocab.md`, `redshift_cdm_<schema>.md`, `redshift_gold[_synpuf].md`, `redshift_usage.md`: written by
   `scripts/aws_redshift.py` (ADR-008 AW-10): rows loaded into Redshift against the Athena files and the local
   PostgreSQL tables, the cohort and mart comparisons (aggregates compared, never shown), and the RPU-seconds charged.
+- `monitoring.md`: written by `scripts/aws_monitoring_check.py`: the alert path (subscription, trail delivery, the
+  deployed filter and rule patterns against sample events, alarm actions).
 - `glue_runs.md`: every job run, failed ones included, with time, DPU-seconds, cost and the fingerprint comparison
   with the local evidence of the same step.
 

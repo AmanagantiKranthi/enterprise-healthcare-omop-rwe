@@ -52,3 +52,8 @@ output "redshift_admin_secret_arn" {
   description = "Secrets Manager secret of the admin user, managed by Redshift."
   value       = aws_redshiftserverless_namespace.gold.admin_password_secret_arn
 }
+
+output "alerts_topic_arn" {
+  description = "SNS topic of the project's alarms (root usage, Glue failures, Redshift compute)."
+  value       = aws_sns_topic.alerts.arn
+}

@@ -128,7 +128,7 @@ Glue 6.0 standard, so the price does not argue for an early Spark 4 migration (A
 - Known gaps, accepted for a demo with open and synthetic data: the deployer uses a long-lived access key (production:
   IAM Identity Center with short-lived credentials); `student01` has no MFA yet (to add); S3 data events are not
   recorded, so object reads are not audited (production with PHI: read and write data events on `bronze`, `silver`
-  and `cdm`); CloudTrail is not yet sent to CloudWatch Logs for alarms (Task 5).
+  and `cdm`). Closed: CloudTrail goes to CloudWatch Logs for the root-usage alarm (Task 5, below).
 - `student01` is also in the pre-existing group `dataengineeringstudents`; its permissions are outside this project.
 - The account ID stays out of committed files: Terraform takes it from the git-ignored `terraform.tfvars` and
   `backend.tfbackend`; documents write `<account-id>`.
@@ -164,6 +164,17 @@ Glue 6.0 standard, so the price does not argue for an early Spark 4 migration (A
 - AW-10, cost (2026-12-08): `SYS_SERVERLESS_USAGE` reports 2,880 RPU-seconds (0.80 RPU-hours, USD 0.34) for all
   loads and both marts, against the estimate of about USD 3.40; plus the secret (USD 0.40 per month, prorated) and
   managed storage.
+- Alerts (Task 5, `monitoring.tf`, applied 2026-12-08): SNS topic `omop-lakehouse-dev-alerts` e-mailed to the budget
+  recipient, fed by (1) a metric filter and alarm on the trail's CloudWatch Logs group for root use (CIS AWS
+  Foundations, Security Hub CloudWatch.1 pattern; log group encrypted with the audit key, 30 days), (2) an EventBridge
+  rule for Glue job runs ending FAILED, TIMEOUT or ERROR, (3) an alarm when Redshift computes more than 1 RPU-hour in
+  30 minutes (warns before the daily usage limit stops queries). The topic is not KMS-encrypted: alarms and EventBridge
+  cannot publish under the AWS managed SNS key, and the messages carry event metadata only. Checked 2026-12-13 with
+  `scripts/aws_monitoring_check.py` (`docs/evidence/aws/monitoring.md`): the deployed filter and rule patterns tested
+  against sample events (CloudWatch Logs `TestMetricFilter`, EventBridge `TestEventPattern`), all 15 checks pass, and
+  a test alarm (`SetAlarmState`) reached the inbox. The first e-mail subscription was never confirmed and SNS deleted
+  it after 48 hours; `terraform apply` created it again. Cost: about USD 0.60 per month (2 alarms, 1 custom metric,
+  log ingestion).
 - Budget alert e-mail: AWS Budgets requires recipients added on or after 2026-09-30 to verify their address before
   alerts are delivered. The recipient was verified on 2026-12-05 (Budgets console: "1/1 email verified", 4 alerts).
   The account also holds an older budget `AWS-Lakehouse-Monthly-Limit` (USD 5) that this project does not manage.
@@ -184,4 +195,6 @@ Glue 6.0 standard, so the price does not argue for an early Spark 4 migration (A
   https://docs.aws.amazon.com/redshift/latest/mgmt/serverless-security-other-services.html
 - Pricing: https://aws.amazon.com/kms/pricing/, https://aws.amazon.com/cloudtrail/pricing/,
   https://aws.amazon.com/aws-cost-management/aws-budgets/pricing
+- Unconfirmed SNS subscriptions deleted after 48 hours:
+  https://aws.amazon.com/about-aws/whats-new/2023/05/amazon-sns-automatic-deletion-unconfirmed-subscriptions
 - Billing console access for IAM: https://docs.aws.amazon.com/awsaccountbilling/latest/aboutv2/control-access-billing.html

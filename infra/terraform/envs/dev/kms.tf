@@ -81,6 +81,24 @@ data "aws_iam_policy_document" "audit_key" {
       values   = [local.trail_arn]
     }
   }
+
+  statement {
+    sid       = "CloudWatchLogsEncryptsTheTrailLogGroup"
+    effect    = "Allow"
+    actions   = ["kms:Encrypt*", "kms:Decrypt*", "kms:ReEncrypt*", "kms:GenerateDataKey*", "kms:Describe*"]
+    resources = ["*"]
+
+    principals {
+      type        = "Service"
+      identifiers = ["logs.${var.region}.amazonaws.com"]
+    }
+
+    condition {
+      test     = "ArnEquals"
+      variable = "kms:EncryptionContext:aws:logs:arn"
+      values   = [local.trail_log_group_arn]
+    }
+  }
 }
 
 resource "aws_kms_key" "audit" {
