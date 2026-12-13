@@ -6,7 +6,6 @@ variables)."""
 from __future__ import annotations
 
 import json
-import os
 import shutil
 import uuid
 
@@ -93,7 +92,7 @@ def test_evidence_counts_only(spark, repo):
     assert "A000" not in text and "WHITE" not in text and "Heparin" not in text and "Medicare" not in text
 
 
-@pytest.mark.skipif(os.environ.get("OMOP_TEST_PG") != "1", reason="needs a throwaway PostgreSQL (OMOP_TEST_PG=1)")
+@pytest.mark.postgres
 def test_load_database_is_atomic_with_foreign_keys(spark, repo):
     _, result, _ = run(spark, repo)
     assert result["status"] == "PASS"

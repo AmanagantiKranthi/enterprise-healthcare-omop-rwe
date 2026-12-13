@@ -97,7 +97,7 @@ def vocabulary_frames(spark):
             "vocabulary": vocabulary}
 
 
-@pytest.mark.skipif(os.environ.get("OMOP_TEST_PG") != "1", reason="needs a throwaway PostgreSQL (OMOP_TEST_PG=1)")
+@pytest.mark.postgres
 def test_second_implementation_agrees_and_finds_a_change(spark, repo):  # noqa: F811
     tag = uuid.uuid4().hex[:8]
     cdm, stg, voc = f"rc_it_{tag}", f"rc_it_{tag}_stg", f"rc_it_{tag}_voc"

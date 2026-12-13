@@ -2,3 +2,5 @@
 # Install: .\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
 # Lint:    .\.venv\Scripts\python.exe -m ruff check scripts   (settings in pyproject.toml)
 ruff==0.17.6
+# Dependency vulnerability audit (CI job lint-type-audit); command and ignored IDs: docs/runbooks/ci_local_checks.md
+pip-audit==2.10.1

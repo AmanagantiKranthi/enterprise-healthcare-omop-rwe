@@ -65,6 +65,8 @@ __pycache__/
 .mypy_cache/
 .coverage
 htmlcov/
+# CI test and coverage reports (anchored: an unanchored "reports/" would also hide docs/reports/)
+/reports/
 
 # Spark / Hadoop local artefacts
 spark-warehouse/

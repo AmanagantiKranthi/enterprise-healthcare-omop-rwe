@@ -81,7 +81,7 @@ def test_data_files_picks_up_ndjson_next_to_csv(validate, tmp_path):
 
 
 def test_fhir_source_is_counted_and_reference_checked(validate, add_source, monkeypatch, capsys):
-    pytest.importorskip("duckdb")  # main() opens a DuckDB connection; CI installs it, the Spark image does not
+    pytest.importorskip("duckdb")  # main() opens a DuckDB connection; CI and the Spark image install duckdb
     monkeypatch.setitem(validate.EXPECTED_ROWS, ("fhir_toy", "", "mimicpatient.ndjson.gz"), 2)
     patients = ndjson({"resourceType": "Patient", "id": "p1"}, {"resourceType": "Patient", "id": "p2"})
     files = {"README_DEMO.md": b"toy\n", "fhir/MimicPatient.ndjson.gz": gzip.compress(patients.encode())}

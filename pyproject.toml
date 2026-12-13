@@ -1,11 +1,30 @@
+[build-system]
+# `pip install -e .` (CI and local). Only the editable install is supported: the package finds the repository root
+# (config/, sql/) from its own source path (common/paths.py) or from OMOP_REPO_ROOT.
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
 [project]
 name = "omop-lakehouse"
 version = "0.1.0"
 description = "Enterprise Healthcare Lakehouse: OMOP CDM v5.4 and Real-World Evidence platform (portfolio project)"
 readme = "README.md"
-license = { text = "Apache-2.0" }
+license = "Apache-2.0"
 # Local development runs on 3.12; AWS Glue 5.x runs 3.11, so code must stay 3.11-compatible.
 requires-python = ">=3.11,<3.13"
+# Compatible ranges; the exact versions used locally, in CI and in the Spark image are pinned in
+# docker/spark/requirements-spark.txt and requirements.txt. On AWS Glue the runtime provides PySpark.
+dependencies = [
+    "pyspark>=3.5,<3.6",
+    "PyYAML>=6.0,<7",
+]
+
+[project.optional-dependencies]
+# S3 storage (common/lake.py) outside AWS Glue.
+aws = ["boto3>=1.34"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
 
 [tool.ruff]
 # 120: SQL fragments and evidence-table f-strings stay readable on one line (decided 2026-12-03, Week 2 lint pass).
@@ -38,5 +57,49 @@ select = ["E", "F", "W", "I", "B", "UP", "S"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# The Spark container runs from the source tree (PYTHONPATH=/workspace/src); CI installs the package (pip install -e .).
 pythonpath = ["src"]
-addopts = "-ra"
+addopts = "-ra --strict-markers"
+markers = [
+    "postgres: needs a throwaway PostgreSQL 16 (OMOP_TEST_PG=1 and the POSTGRES_* variables); skipped locally without it, an error in CI (tests/conftest.py)",
+]
+
+[tool.coverage.run]
+# Line coverage of the pipeline package and the operational scripts. CI gates the two separately
+# (docs/runbooks/ci_local_checks.md), so the scripts' lower number cannot hide a regression in the package.
+source = ["src/omop_lakehouse", "scripts"]
+relative_files = true
+
+[tool.mypy]
+# Default mypy rules (not --strict) on the pipeline package, with PySpark's own type hints and types-PyYAML.
+python_version = "3.11"
+files = ["src/omop_lakehouse"]
+warn_unused_configs = true
+warn_redundant_casts = true
+warn_unused_ignores = true
+
+[[tool.mypy.overrides]]
+# boto3 has no type hints; it is imported lazily, only for S3 runs (common/lake.py).
+module = ["boto3"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+# Baseline of 2026-12-13 (commit 4e33673): these 12 modules had 39 errors when mypy was added to CI, none a known bug
+# (23 are DataFrame.first() typed Row | None; the claims_build ones follow from one annotation). Their errors are
+# suppressed, not reported: a new error in one of them goes undetected until the module leaves this list. Remove a
+# module once its errors are fixed; any module not listed, including every new one, must pass.
+module = [
+    "omop_lakehouse.common.jdbc",
+    "omop_lakehouse.common.keymap",
+    "omop_lakehouse.common.runlog",
+    "omop_lakehouse.ingestion.bronze",
+    "omop_lakehouse.omop.build",
+    "omop_lakehouse.omop.cdm_ddl",
+    "omop_lakehouse.omop.claims_build",
+    "omop_lakehouse.quality.dqd_report",
+    "omop_lakehouse.quality.reconcile",
+    "omop_lakehouse.quality.reconcile_cms",
+    "omop_lakehouse.silver.build",
+    "omop_lakehouse.silver.vocab_snapshot",
+]
+ignore_errors = true

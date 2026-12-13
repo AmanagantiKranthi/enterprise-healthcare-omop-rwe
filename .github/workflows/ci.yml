@@ -1,7 +1,8 @@
-# Lint and unit tests on every push to main and every pull request.
+# CI on every push to main and every pull request: four independent jobs; any failing step fails the workflow.
+# Every step has a local equivalent in docs/runbooks/ci_local_checks.md.
 # Same versions as the local Spark container and AWS Glue 5.1: Python 3.11, Java 17, PySpark 3.5.6.
-# No data, vocabulary or credentials are needed: the unit tests use small synthetic fixtures; the two tests that need
-# a throwaway PostgreSQL are skipped unless OMOP_TEST_PG=1.
+# No real data, vocabulary or credentials: the tests use small synthetic fixtures, and the PostgreSQL service is a
+# throwaway database that exists only for the length of the job.
 name: ci
 
 on:
@@ -13,31 +14,174 @@ permissions:
   contents: read
 
 jobs:
-  lint-and-test:
+  lint-type-audit:
+    name: Lint, type check, dependency audit
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
 
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
+            docker/spark/requirements-spark.txt
+
+      - name: Install pinned dependencies and the package (pip install -e .)
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt -r requirements-dev.txt -r docker/spark/requirements-spark.txt
+          python -m pip install --no-deps -e .
+          python -m pip check
+
+      - name: Lint (ruff, rules in pyproject.toml)
+        run: ruff check scripts src tests
+
+      - name: Type check (mypy, settings and module baseline in pyproject.toml)
+        run: mypy
+
+      - name: Dependency audit (pip-audit on the three pinned requirement files)
+        # Ignored on purpose, and nothing else: PYSEC-2026-3966 (CVE-2026-32773), cross-site scripting in the Spark
+        # History Server, fixed in pyspark 3.5.8. pyspark stays at 3.5.6 to match AWS Glue 5.1; the project never runs
+        # the History Server and sets spark.ui.enabled=false (common/spark.py). Review when the Glue runtime changes.
+        run: >-
+          pip-audit --progress-spinner off
+          -r requirements.txt -r requirements-dev.txt -r docker/spark/requirements-spark.txt
+          --ignore-vuln PYSEC-2026-3966
+
+  tests:
+    name: Unit and PostgreSQL integration tests, coverage
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    services:
+      postgres:
+        # The same image digest as omop-postgres in docker/compose.yaml.
+        image: postgres:16@sha256:dd2bf3ce2dc83a81674cf7f217fcfd8a5009a4b325dda5b843bfee82a06cff6f
+        env:
+          POSTGRES_USER: omop_ci
+          POSTGRES_PASSWORD: omop-ci-throwaway   # throwaway database of this job only; not a secret
+          POSTGRES_DB: omop_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U omop_ci -d omop_ci"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      # Tests marked `postgres` run against the service; without OMOP_TEST_PG=1 they fail in CI (tests/conftest.py).
+      OMOP_TEST_PG: "1"
+      POSTGRES_HOST: localhost
+      POSTGRES_PORT: "5432"
+      POSTGRES_USER: omop_ci
+      POSTGRES_PASSWORD: omop-ci-throwaway
+      POSTGRES_DB: omop_ci
+      PYSPARK_PYTHON: python
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
+            docker/spark/requirements-spark.txt
 
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
 
-      - name: Install pinned dependencies
+      - name: Install pinned dependencies and the package (pip install -e .)
         run: |
           python -m pip install --upgrade pip
           python -m pip install -r requirements.txt -r requirements-dev.txt -r docker/spark/requirements-spark.txt
+          python -m pip install --no-deps -e .
+          python -m pip check
 
-      - name: Lint (ruff, rules in pyproject.toml)
-        run: ruff check scripts src tests
+      - name: The installed package imports from outside the source tree
+        working-directory: ${{ runner.temp }}
+        run: python -c "import omop_lakehouse.common.paths as p; print(p.__file__, p.repo_root())"
 
-      - name: Unit tests
-        env:
-          PYTHONPATH: src
-          PYSPARK_PYTHON: python
-        run: python -m pytest -q tests/unit
+      - name: PostgreSQL JDBC driver (pgJDBC 42.7.10, the jar and SHA-256 of docker/spark/Dockerfile)
+        run: |
+          jar="$RUNNER_TEMP/postgresql-42.7.10.jar"
+          curl -fsSL -o "$jar" https://github.com/pgjdbc/pgjdbc/releases/download/REL42.7.10/postgresql-42.7.10.jar
+          echo "cab1cd67cfa25c25de4348e532298028288a877ba01c77d1619fe45416193387  $jar" | sha256sum -c -
+          echo "OMOP_JDBC_JAR=$jar" >> "$GITHUB_ENV"
+
+      - name: Tests (unit and PostgreSQL integration) with coverage
+        run: python -m pytest -q tests/unit --cov --cov-report= --junitxml=reports/junit.xml
+
+      - name: Coverage gates (floors from the measured baseline, docs/runbooks/ci_local_checks.md)
+        run: |
+          coverage report --include="src/omop_lakehouse/*" --precision=2 --fail-under=88
+          coverage report --include="scripts/*" --precision=2 --fail-under=22 --format=total
+          coverage xml -o reports/coverage.xml
+
+      - name: Keep the test and coverage reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-reports
+          path: reports/
+          if-no-files-found: ignore
+
+  terraform:
+    name: Terraform fmt and validate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      TF_VERSION: "1.17.2"   # the version ADR-008 records for the deployment
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Terraform (checked against HashiCorp's SHA256SUMS)
+        working-directory: ${{ runner.temp }}
+        run: |
+          base="https://releases.hashicorp.com/terraform/$TF_VERSION"
+          curl -fsSLO "$base/terraform_${TF_VERSION}_linux_amd64.zip"
+          curl -fsSLO "$base/terraform_${TF_VERSION}_SHA256SUMS"
+          sha256sum -c --ignore-missing "terraform_${TF_VERSION}_SHA256SUMS"
+          unzip -q "terraform_${TF_VERSION}_linux_amd64.zip" -d "$RUNNER_TEMP/terraform-bin"
+          echo "$RUNNER_TEMP/terraform-bin" >> "$GITHUB_PATH"
+
+      - name: Format (terraform fmt -check)
+        run: terraform fmt -check -recursive -diff infra/terraform
+
+      - name: Validate (no backend, no AWS credentials; provider versions from the committed lock file)
+        working-directory: infra/terraform/envs/dev
+        run: |
+          terraform init -backend=false -lockfile=readonly -input=false
+          terraform validate
+
+  docker:
+    name: Docker image build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build the Spark image (base images by digest, pgJDBC by SHA-256)
+        run: docker build -f docker/spark/Dockerfile -t omop-spark:ci .
+
+      - name: Check the image (Python 3.11, PySpark 3.5.6, Java 17, the JDBC jar)
+        run: |
+          docker run --rm omop-spark:ci python3.11 -c "import os, sys, pyspark; \
+          assert sys.version_info[:2] == (3, 11), sys.version; \
+          assert pyspark.__version__ == '3.5.6', pyspark.__version__; \
+          assert os.path.isfile(os.environ['OMOP_JDBC_JAR']); \
+          print('python', sys.version.split()[0], 'pyspark', pyspark.__version__, os.environ['OMOP_JDBC_JAR'])"
+          docker run --rm omop-spark:ci sh -c 'java -version 2>&1 | tee /dev/stderr | grep -q "version \"17\."'
+
+      - name: Run the spec tests and mypy inside the image
+        run: >-
+          docker run --rm -v "$PWD:/workspace:ro" -e PYTHONPATH=/workspace/src -e OMOP_REPO_ROOT=/workspace
+          -e MYPY_CACHE_DIR=/tmp/mypy_cache omop-spark:ci
+          sh -c "python3.11 -m pytest -q -p no:cacheprovider tests/unit/test_specs.py && python3.11 -m mypy"
+
+      - name: Check the HADES Dockerfile (static build checks; the multi-GB image is not built in CI)
+        run: docker build --check docker/hades
