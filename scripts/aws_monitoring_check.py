@@ -11,9 +11,13 @@ Usage (repository root, the deployer's AWS CLI profile):
     .\\.venv\\Scripts\\python.exe scripts\\aws_monitoring_check.py --send-test
         also sets the Redshift alarm to ALARM once (SetAlarmState), which e-mails the subscribers; the alarm returns
         to OK at its next evaluation
+    .\\.venv\\Scripts\\python.exe scripts\\aws_monitoring_check.py --live 2
+        after a real root sign-in: the root events the deployed filter finds in the trail's log group in the last 2
+        hours (time, event name and region only), the RootAccountUsage data points and the alarm's state changes;
+        prints only, writes no evidence
 
-The sample events are made up (no real account events are read). Evidence: docs/evidence/aws/monitoring.md (no
-e-mail addresses, no account ID).
+The checks use made-up sample events; only --live reads the account's events, and it prints no CloudTrail record.
+Evidence: docs/evidence/aws/monitoring.md (no e-mail addresses, no account ID).
 """
 
 from __future__ import annotations
@@ -21,7 +25,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-from datetime import UTC
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -73,11 +77,44 @@ def glue_samples(account: str) -> list[tuple[str, dict, bool]]:
             ("FAILED run of another job", event("another-job", "FAILED"), False)]
 
 
+def live(session, hours: float) -> int:
+    """What happened to real root activity: log events matched by the deployed filter, metric data points, alarm
+    state changes. Prints only; the CloudTrail records are not printed (they hold IP addresses)."""
+    logs, cloudwatch = session.client("logs"), session.client("cloudwatch")
+    end = datetime.now(UTC)
+    start = end - timedelta(hours=hours)
+    pattern = logs.describe_metric_filters(logGroupName=LOG_GROUP, filterNamePrefix=ROOT_ALARM)["metricFilters"][0][
+        "filterPattern"]
+    events = []
+    for page in logs.get_paginator("filter_log_events").paginate(logGroupName=LOG_GROUP, filterPattern=pattern,
+                                                                startTime=int(start.timestamp() * 1000)):
+        for event in page["events"]:
+            record = json.loads(event["message"])
+            events.append((record.get("eventTime"), record.get("eventName"), record.get("awsRegion")))
+    print(f"root events in {LOG_GROUP} since {start:%Y-%m-%d %H:%M} UTC: {len(events)}")
+    for when, name, region in sorted(events):
+        print(f"  {when}  {name}  {region}")
+    points = cloudwatch.get_metric_statistics(Namespace="OmopLakehouse/Security", MetricName="RootAccountUsage",
+                                              StartTime=start, EndTime=end, Period=300, Statistics=["Sum"])
+    print(f"RootAccountUsage data points: {len(points['Datapoints'])}")
+    for point in sorted(points["Datapoints"], key=lambda p: p["Timestamp"]):
+        print(f"  {point['Timestamp'].astimezone(UTC):%Y-%m-%d %H:%M} UTC  sum {point['Sum']:.0f}")
+    history = cloudwatch.describe_alarm_history(AlarmName=ROOT_ALARM, HistoryItemType="StateUpdate",
+                                                StartDate=start, EndDate=end)["AlarmHistoryItems"]
+    print(f"{ROOT_ALARM} state changes: {len(history)}")
+    for item in sorted(history, key=lambda h: h["Timestamp"]):
+        print(f"  {item['Timestamp'].astimezone(UTC):%Y-%m-%d %H:%M} UTC  {item['HistorySummary']}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--send-test", action="store_true", help="set the Redshift alarm to ALARM once (e-mails)")
+    parser.add_argument("--live", type=float, metavar="HOURS", help="show the root-alarm path for the last HOURS")
     args = parser.parse_args(argv)
     session, account = aws()
+    if args.live:
+        return live(session, args.live)
     sns, trail = session.client("sns"), session.client("cloudtrail")
     logs, events, cloudwatch = session.client("logs"), session.client("events"), session.client("cloudwatch")
     topic_arn = f"arn:aws:sns:{REGION}:{account}:{TOPIC}"

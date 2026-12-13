@@ -126,7 +126,7 @@ Glue 6.0 standard, so the price does not argue for an early Spark 4 migration (A
 - These are HIPAA-aligned technical safeguards (encryption, least privilege, audit logging). They are not a HIPAA
   compliance claim: no Business Associate Agreement, no risk assessment, no formal review.
 - Known gaps, accepted for a demo with open and synthetic data: the deployer uses a long-lived access key (production:
-  IAM Identity Center with short-lived credentials); `student01` has no MFA yet (to add); S3 data events are not
+  IAM Identity Center with short-lived credentials); `student01` signs in to the console with a virtual MFA device since 2026-12-13 (assigned by the root user: the deployer may not manage IAM users, AW-2; the CLI key is not MFA-bound); S3 data events are not
   recorded, so object reads are not audited (production with PHI: read and write data events on `bronze`, `silver`
   and `cdm`). Closed: CloudTrail goes to CloudWatch Logs for the root-usage alarm (Task 5, below).
 - `student01` is also in the pre-existing group `dataengineeringstudents`; its permissions are outside this project.
@@ -172,7 +172,11 @@ Glue 6.0 standard, so the price does not argue for an early Spark 4 migration (A
   cannot publish under the AWS managed SNS key, and the messages carry event metadata only. Checked 2026-12-13 with
   `scripts/aws_monitoring_check.py` (`docs/evidence/aws/monitoring.md`): the deployed filter and rule patterns tested
   against sample events (CloudWatch Logs `TestMetricFilter`, EventBridge `TestEventPattern`), all 15 checks pass, and
-  a test alarm (`SetAlarmState`) reached the inbox. The first e-mail subscription was never confirmed and SNS deleted
+  a test alarm (`SetAlarmState`) reached the inbox. Live test the same morning: two real root console sign-ins
+  (01:48 and 01:59 UTC); the filter counted their events, the root alarm went to ALARM at 01:51 UTC and its e-mail
+  arrived, and it returned to OK at 02:21 UTC (`scripts/aws_monitoring_check.py --live`; SNS: 5 notifications
+  delivered, 0 failed). An alarm e-mails on each change to ALARM, so the second sign-in, inside the same ALARM period,
+  sent no second e-mail. The first e-mail subscription was never confirmed and SNS deleted
   it after 48 hours; `terraform apply` created it again. Cost: list price about USD 0.60 per month (2 alarms, 1
   custom metric, log ingestion); in this account all of it falls in the CloudWatch always-free tier (Free Tier API,
   2026-12-13: 0.26 of 10 alarm-months, 0.08 of 5 GB log ingestion).
@@ -184,9 +188,14 @@ Glue 6.0 standard, so the price does not argue for an early Spark 4 migration (A
   trail kept delivering to CloudWatch Logs after the change. The deployer's `PowerUserAccess` stays the known gap of
   AW-2.
 - Cost to 2026-12-13 (`scripts/aws_review.py cost`, `docs/evidence/aws/cost.md`, whole account): USD 2.26 usage +
-  USD 0.41 tax (GST) = USD 2.67; Glue 1.65, KMS 0.45, S3 0.12, Secrets Manager 0.05. Cost Explorer shows no Redshift
-  line, although `SYS_SERVERLESS_USAGE` measured 2,880 RPU-seconds (USD 0.34 at list price) on 2026-12-08, and the
-  Free Tier API lists no Redshift offer: open, to be checked against the December bill.
+  USD 0.41 tax (GST) = USD 2.67; Glue 1.65, KMS 0.45, S3 0.12, Secrets Manager 0.05. Cost Explorer, the December bill
+  (9 services) and the Free Tier API show no Redshift line, although `SYS_SERVERLESS_USAGE` measured 2,880
+  RPU-seconds (USD 0.34 at list price) on 2026-12-08. Resolved in the Redshift console the same day: the account
+  is on the Redshift Serverless free trial (USD 300 of credits, expiring 2027-03-08; USD 299.33 left on 2026-12-13),
+  which pays for the usage before it reaches the bill. The cost evidence of this project therefore shows Redshift at
+  USD 0; at list price it was about USD 0.34 compute plus storage. The console also lists a service-managed
+  `express-default` workgroup (the "express configuration" AWS introduced on 2026-12-01, billed per query, nothing
+  while idle); the project did not create it and does not manage it.
 - Budget alert e-mail: AWS Budgets requires recipients added on or after 2026-09-30 to verify their address before
   alerts are delivered. The recipient was verified on 2026-12-05 (Budgets console: "1/1 email verified", 4 alerts).
   The account also holds an older budget `AWS-Lakehouse-Monthly-Limit` (USD 5) that this project does not manage.
