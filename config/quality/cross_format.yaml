@@ -1,0 +1,237 @@
+# Cross-format reconciliation: the MIMIC-IV demo patients built twice, from the CSV release (cdm_mimic) and from the
+# FHIR R4 release (cdm_mimic_fhir). Read by src/omop_lakehouse/quality/cross_format.py; evidence (counts only) in
+# docs/evidence/reconcile_cdm_mimic_vs_cdm_mimic_fhir.md.
+#
+# Method, per table (both sides read from the published Parquet files):
+#   1. Rows equal on every compared field pair 1:1 (multiset match): "identical".
+#   2. The other rows may pair only when they are equal on every field no cause covers (the anchors) and every field
+#      that differs is covered by a cause whose condition holds for the pair. Over those candidate pairs a maximum
+#      1:1 matching is built (forced pairs first, then pairs with fewer differences, then augmenting paths), so a row
+#      is never left alone because of the order in which rows were tried: "explained pairs", counted per cause.
+#   3. Rows still without a partner are one-sided; they are explained when a one_sided condition holds.
+#   4. Derived tables are rebuilt from event tables by the build. A row of a derived table that differs is explained
+#      when the same person (and concept, where given) has an explained difference in one of the listed input tables.
+#   Everything else is unexplained and makes the run FAIL. Nothing is dropped from the counts.
+#
+# Conditions are Spark SQL over l.<column> (the cdm_mimic row) and r.<column> (the cdm_mimic_fhir row). Tables with
+# visit_occurrence_id also have l_visit_start / r_visit_start (start of the row's visit in its own CDM) and
+# l_visit_moved / r_visit_moved (that visit's start or concept differs between the two CDMs). Macros are expanded first.
+#
+# origin: the FHIR delta-spec decision behind the difference (config/mappings/mimic_iv_fhir_demo/*.yaml), or
+# "source" when the two published releases state different facts and no project decision is involved.
+# Discovery: the causes below were found on 2026-12-13 by pairing the two CDMs (counts and value shapes only) and
+# checking the Silver inputs; the run checks them again, it does not take them on trust.
+
+left: {schema: cdm_mimic, label: CSV}
+right: {schema: cdm_mimic_fhir, label: FHIR}
+decisions_from: config/mappings/mimic_iv_fhir_demo
+
+macros:
+  # A wall time in the hour that US Eastern clocks skip (second Sunday of March, 02:00-03:00). The converter wrote
+  # such times with an offset of the hour after, so the FHIR wall time is one hour later.
+  dst_gap: "(month({x}) = 3 AND dayofmonth({x}) BETWEEN 8 AND 14 AND dayofweek({x}) = 1 AND hour({x}) = 2)"
+  plus_1h: "({y} = {x} + INTERVAL 1 HOUR)"
+
+tables:
+  person:
+    key: person_id
+    key_compared: true
+    not_compared:
+      race_source_value: {origin: FH-P2, why: "FHIR carries the OMB race code, the CSV the MIMIC race text"}
+      ethnicity_source_value: {origin: FH-P2, why: "FHIR carries the OMB ethnicity code; the CSV has none"}
+    causes:
+      - id: race_stated_by_fhir
+        fields: [race_concept_id]
+        when: "l.race_concept_id = 0 AND r.race_concept_id <> 0"
+        origin: FH-P2
+        text: "the CSV race text has no mapping (0); the FHIR Patient states an OMB race category"
+      - id: ethnicity_stated_by_fhir
+        fields: [ethnicity_concept_id]
+        when: "l.ethnicity_concept_id = 0 AND r.ethnicity_concept_id = 38003564"
+        origin: FH-P2
+        text: "the CSV race text says nothing about ethnicity (0); FHIR states 'Not Hispanic or Latino'"
+
+  visit_occurrence:
+    key: visit_occurrence_id
+    key_compared: true
+    not_compared:
+      visit_source_value: {origin: FH-V1, why: "Encounter class code in FHIR, admission_type in the CSV"}
+    causes:
+      - id: no_fhir_ed_encounter
+        fields: [visit_concept_id, visit_start_date, visit_start_datetime]
+        when: >-
+          l.visit_concept_id = 262 AND r.visit_concept_id = 9201 AND r.visit_start_datetime > l.visit_start_datetime
+        origin: source
+        text: >-
+          the CSV stay has an ED registration time; the FHIR release has no ED Encounter for it, so the visit starts
+          at the admission and is inpatient only
+      - id: fhir_ed_starts_earlier
+        fields: [visit_start_date, visit_start_datetime]
+        when: >-
+          l.visit_concept_id = 262 AND r.visit_concept_id = 262 AND r.visit_start_datetime < l.visit_start_datetime
+        origin: source
+        text: "the FHIR ED Encounter starts before admissions.edregtime (same admission and ED end)"
+
+  condition_occurrence:
+    key: condition_occurrence_id
+    not_compared:
+      condition_status_concept_id: {origin: FH-C1, why: "FHIR Condition has no diagnosis priority (seq_num)"}
+      condition_status_source_value: {origin: FH-C1, why: "as condition_status_concept_id"}
+    causes:
+      - id: dated_by_moved_visit
+        fields: [condition_start_date, condition_start_datetime]
+        when: >-
+          l_visit_moved AND l.condition_start_datetime = l_visit_start AND r.condition_start_datetime = r_visit_start
+        origin: source
+        text: "a diagnosis is dated at its visit start (base spec), and that visit starts at another time in FHIR"
+
+  procedure_occurrence:
+    key: procedure_occurrence_id
+    one_sided:
+      - id: hcpcs_event
+        side: left
+        when: "length(l.procedure_source_value) = 5"
+        origin: source
+        text: >-
+          a hcpcsevents row (5-character CPT/HCPCS code; ICD-9-CM procedure codes have 2-4 digits, ICD-10-PCS 7
+          characters); FHIR Silver has no hcpcsevents table (delta spec header)
+
+  measurement:
+    key: measurement_id
+    causes:
+      - id: number_text_without_trailing_zero
+        fields: [value_source_value]
+        when: "try_cast(l.value_source_value AS double) = try_cast(r.value_source_value AS double)"
+        origin: source
+        text: "the same number written without trailing zeros (FHIR JSON numbers; Silver rule LAB-W3)"
+      - id: csv_value_masked_fhir_number
+        fields: [value_source_value]
+        when: "l.value_source_value = '___' AND try_cast(r.value_source_value AS double) = l.value_as_number"
+        origin: source
+        text: "the CSV value text is the de-identification mask ___; FHIR has the number (= CSV valuenum)"
+      - id: csv_value_masked_fhir_comment
+        fields: [value_source_value]
+        when: "l.value_source_value = '___' AND r.value_source_value IS NULL"
+        origin: FH-M1
+        text: "the CSV value text is the mask ___; the FHIR valueString was a copy of the lab comment and is NULL"
+      - id: no_fhir_unit
+        fields: [unit_concept_id, unit_source_value]
+        when: "l.unit_source_value IS NOT NULL AND r.unit_source_value IS NULL"
+        origin: source
+        text: "the FHIR Observation has no unit"
+      - id: visit_window_of_moved_visit
+        fields: [visit_occurrence_id]
+        when: "coalesce(l_visit_moved, false) OR coalesce(r_visit_moved, false)"
+        origin: source
+        text: "a lab is assigned to a visit by time window, and one of the candidate visits starts at another time in FHIR"
+      - id: dst_gap
+        fields: [measurement_date, measurement_datetime]
+        when: "plus_1h(l.measurement_datetime, r.measurement_datetime) AND dst_gap(l.measurement_datetime)"
+        origin: source
+        text: "a wall time in the skipped DST hour; the FHIR time is one hour later"
+      - id: dated_by_moved_visit
+        fields: [measurement_date, measurement_datetime]
+        when: >-
+          l_visit_moved AND l.measurement_datetime = l_visit_start AND r.measurement_datetime = r_visit_start
+        origin: source
+        text: "the lab is dated at its visit start, and that visit starts at another time in FHIR"
+
+  observation:
+    key: observation_id
+    causes:
+      - id: dated_by_moved_visit
+        fields: [observation_date, observation_datetime]
+        when: "l_visit_moved AND l.observation_datetime = l_visit_start AND r.observation_datetime = r_visit_start"
+        origin: source
+        text: "the observation is dated at its visit start, and that visit starts at another time in FHIR"
+    one_sided:
+      - id: admission_fact
+        side: left
+        when: "l.observation_source_value IN ('Insurance', 'Marital status', 'Language')"
+        origin: FH-O1
+        text: "admissions insurance, marital status and language are not in FHIR Silver"
+      - id: drg
+        side: left
+        when: "l.observation_source_value RLIKE '^(APR|HCFA):'"
+        origin: FH-O1
+        text: "drgcodes rows; FHIR Silver has no DRG codes"
+      - id: hcpcs_event
+        side: left
+        when: "length(l.observation_source_value) = 5"
+        origin: source
+        text: "a hcpcsevents row routed to Observation; FHIR Silver has no hcpcsevents table"
+
+  drug_exposure:
+    key: drug_exposure_id
+    not_compared:
+      quantity: {origin: FH-D3, why: "form_val_disp is not in FHIR"}
+      dose_unit_source_value: {origin: FH-D3, why: "form_unit_disp is not in FHIR"}
+    causes:
+      - id: label_without_strength
+        fields: [drug_source_value]
+        when: "startswith(l.drug_source_value, concat(r.drug_source_value, ' '))"
+        origin: FH-D2
+        text: "no NDC: the CSV label is drug + prod_strength, the FHIR label the drug name alone"
+      - id: label_of_container
+        fields: [drug_source_value]
+        when: >-
+          r.drug_source_value IN ('Bag', 'Vial', 'Syringe', 'Syringe.', 'Syringe (Neonatal)', 'Syringe (Chemo)',
+          'Soln', 'Soln.', 'Sodium Chloride 0.9%  Flush')
+        origin: FH-D2
+        text: "no NDC and a container row: the CSV label comes from pharmacy.medication, which FHIR does not carry"
+      - id: label_not_in_map
+        fields: [drug_concept_id]
+        when: "l.drug_concept_id <> 0 AND r.drug_concept_id = 0"
+        origin: FH-D2
+        text: "the label map needs the strength; the FHIR label (drug name alone) finds no entry"
+      - id: order_without_validity_period
+        fields: [drug_exposure_start_date, drug_exposure_start_datetime, drug_exposure_end_date,
+                 drug_exposure_end_datetime]
+        when: >-
+          l.drug_exposure_end_datetime = l.drug_exposure_start_datetime
+          AND r.drug_exposure_end_datetime = r.drug_exposure_start_datetime
+        origin: FH-D1
+        text: >-
+          CSV stop before start or no stop (end = start); FHIR has no validityPeriod, so the start is authoredOn
+      - id: dst_gap_start
+        fields: [drug_exposure_start_date, drug_exposure_start_datetime]
+        when: >-
+          plus_1h(l.drug_exposure_start_datetime, r.drug_exposure_start_datetime)
+          AND dst_gap(l.drug_exposure_start_datetime)
+        origin: source
+        text: "a start in the skipped DST hour; the FHIR time is one hour later"
+      - id: dst_gap_end
+        fields: [drug_exposure_end_date, drug_exposure_end_datetime]
+        when: >-
+          plus_1h(l.drug_exposure_end_datetime, r.drug_exposure_end_datetime)
+          AND dst_gap(l.drug_exposure_end_datetime)
+        origin: source
+        text: "a stop in the skipped DST hour; the FHIR time is one hour later"
+
+  death:
+    key: person_id
+    key_compared: true
+    not_compared:
+      death_datetime: {origin: FH-DT1, why: "FHIR has no admissions.deathtime"}
+      death_type_concept_id: {origin: FH-DT1, why: "in-hospital or certificate needs deathtime"}
+
+  observation_period:
+    key: observation_period_id
+    derived_from:
+      tables: [visit_occurrence, condition_occurrence, procedure_occurrence, measurement, observation, drug_exposure,
+               death]
+      by: [person_id]
+    origin: derived
+    text: "first and last event date per person over the event tables"
+
+  condition_era:
+    key: condition_era_id
+    derived_from: {tables: [condition_occurrence], by: [person_id, condition_concept_id]}
+    origin: derived
+    text: "condition eras are built from condition_occurrence"
+
+  drug_era:
+    key: drug_era_id
+    derived_from: {tables: [drug_exposure], by: [person_id]}
+    origin: derived
+    text: "drug eras are built from drug_exposure through the ingredient of each drug concept"
