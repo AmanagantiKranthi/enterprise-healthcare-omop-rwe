@@ -6,16 +6,22 @@ mapping specs, and the project's working notes. Where there is no record, this f
 
 ## Summary
 
-- **All 64 commits** (2026-12-02 to 2026-12-13, IST) are recorded under the project owner's Git identity
-  (`AmanagantiKranthi`). **61 carry the trailer** `Co-Authored-By: Claude`, which marks commits whose content Claude
-  wrote in whole or in part. The other 3 (`8ebd778`, `2ed5c19`, `cb1b601`, all 2026-12-02) carry no trailer; the
-  record does not say who wrote them, and the project used Claude from the start, so no independent authorship is
-  claimed for them either. Run `git log --format='%h %ad %s%n%(trailers:key=Co-Authored-By)' --date=iso` to check.
+- **Up to commit `4e66766`** (2026-12-02 to 2026-12-13 16:43 IST, the last commit before this file was written),
+  **all 64 commits** are recorded under the project owner's Git identity (`AmanagantiKranthi`) and **61 carry the
+  trailer** `Co-Authored-By: Claude`, which marks commits whose content Claude wrote in whole or in part. The other 3
+  (`8ebd778`, `2ed5c19`, `cb1b601`, all 2026-12-02) carry no trailer; the record does not say who wrote them, and the
+  project used Claude from the start, so no independent authorship is claimed for them either. Later commits follow
+  the same convention. To check (leave out `4e66766` to include the later commits; in PowerShell, write
+  `(git log ...).Count` instead of `| wc -l`):
+  - `git log 4e66766 --oneline | wc -l` gives 64;
+  - `git log 4e66766 --oneline --grep='Co-Authored-By: Claude' | wc -l` gives 61. Search the message with
+    `--grep` rather than `%(trailers)`: in 9 commits a `Claude-Session` line follows the `Co-Authored-By` line in
+    a separate paragraph, so Git's trailer parser does not report it.
 - **Claude (AI assistant)** wrote most of the code, configuration, mapping specs and documentation, proposed the
   design decisions and recorded them in the ADRs.
-- **The project owner** set the scope, approved the plans of Milestones 3 and 4, reviewed the first mapping specs,
-  chose between options where recorded below, holds the machine, GitHub and AWS accounts and handled every sign-in
-  and credential, and ran commands on his machine where recorded below.
+- **The project owner** set the scope, approved the plans of Milestones 3 and 4 and of the review follow-up in
+  Milestone 8, reviewed the first mapping specs, chose between options where recorded below, holds the machine, GitHub
+  and AWS accounts and handled every sign-in and credential, and ran commands on his machine where recorded below.
 - From Milestone 4 on, the owner gave **blanket approvals**: permission for the milestone's work to go ahead without
   approving each decision. Decisions made under a blanket approval are labelled that way, and no item-by-item owner
   review of them is recorded.
@@ -38,7 +44,7 @@ commits and the reports.
 | M5 (Week 5, Phase B) | 2026-12-04, 20:26–23:24 | WebAPI and ATLAS, T2DM cohort as code, Gold mart, descriptive RWE | Claude under the owner's blanket approval of 2026-12-04 (ADR-005, ADR-006); the owner accepted the ATLAS licence dialog himself | Claude, on the owner's machine through remote access he granted | None | `docs/reports/2026-12-04_m5_atlas_cohort_rwe.md` |
 | M6 (Week 6, Phase C) | 2026-12-04 to 2026-12-05 14:50 | CMS DE-SynPUF claims → `cdm_synpuf`, SQL reconciliation, OHDSI tools on claims | Claude under the owner's blanket approval of 2026-12-04 (ADR-007); CPT-4 licence left to the owner | Claude | None (the 16 claims specs: reviewed by Claude) | `docs/reports/2026-12-04_m6_claims_cms_synpuf.md` |
 | M7 (Week 7, Phase D) | 2026-12-05 15:41 to 2026-12-13 08:05 | AWS: Terraform foundation, Glue, Redshift Serverless, alerts, policy and cost review | Claude under the owner's blanket approval of 2026-12-05 (ADR-008) | Claude; the owner ran the PowerShell batches and did every sign-in, MFA and credential step | None (Terraform plans and cost estimates checked by Claude before each apply) | `docs/reports/2026-12-05_m7_aws_deployment.md` |
-| M8 (Week 8, Phase E) | 2026-12-13, 08:05–16:43 | Security and privacy documentation, CI and licence, FHIR R4 track (`cdm_mimic_fhir`), cross-format reconciliation | Claude under the owner's blanket approval of 2026-12-13 (ADR-009); the owner chose option 1 of FH-D1 | Claude; the owner first chose to write the FHIR code himself, then at 09:12 asked Claude for the complete code, and ran the commands, tests, commits and pushes | None (the 12 FHIR specs: reviewed by Claude) | No report yet |
+| M8 (Week 8, Phase E) | 2026-12-13 from 08:05 (in progress) | Security and privacy documentation, CI and licence, FHIR R4 track (`cdm_mimic_fhir`), cross-format reconciliation; review follow-up: this roles documentation (`682a0ea`) | Claude under the owner's blanket approval of 2026-12-13 (ADR-009); the owner chose option 1 of FH-D1. Review follow-up: the owner approved the plan, chose the rename scope and the file names, and confirmed that no item-by-item owner review took place in Milestones 4–8 | Claude; the owner first chose to write the FHIR code himself, then at 09:12 asked Claude for the complete code, and ran the commands, tests, commits and pushes | None for the FHIR track (the 12 FHIR specs: reviewed by Claude). The owner approved the `682a0ea` diff before applying it; no line-by-line review recorded | No report yet |
 
 ## Where the roles appear in other files
 
