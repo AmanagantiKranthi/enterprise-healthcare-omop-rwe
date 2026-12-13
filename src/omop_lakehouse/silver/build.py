@@ -9,6 +9,10 @@ columns, key (exact duplicates, key conflicts), references, rules → rows with 
 received, with the reasons), the others to Silver → both written to temporary folders and read back →
 silver + quarantine = bronze and the quarantine rate checked → published (folder swap) or discarded, so a failed
 run leaves the previous Silver in place. Evidence (counts only): docs/evidence/silver_<source>.md.
+
+A source with `adapter: fhir` (Bronze holds raw FHIR resources) gets its text columns from silver/fhir.py instead of
+reading Bronze columns directly; the checks above are the same, and the balance is against the rows the adapter
+produced, whose own accounting (resources read, rows left out, rows produced) is in the evidence.
 """
 
 from __future__ import annotations
@@ -30,6 +34,7 @@ from omop_lakehouse.common.paths import repo_root
 from omop_lakehouse.common.runlog import RunContext, utc_now
 from omop_lakehouse.common.spark import get_spark
 from omop_lakehouse.ingestion.bronze import read_ledger
+from omop_lakehouse.silver import fhir
 
 TYPES = {"string", "smallint", "int", "bigint", "double", "date", "timestamp"}
 SEVERITIES = {"quarantine", "warn"}
@@ -63,8 +68,16 @@ def check_config(cfg: dict[str, Any]) -> None:
     for fmt in ("timestamp_format", "date_format"):
         if "'" in cfg[fmt]:
             raise SilverError(f"{fmt} must not contain a quote")
+    if cfg.get("adapter") not in (None, "fhir"):
+        raise SilverError(f"unknown adapter {cfg['adapter']!r} (supported: fhir)")
     earlier: list[str] = []
     for name, t in cfg["tables"].items():
+        if cfg.get("adapter") == "fhir":
+            if name not in fhir.ADAPTERS:
+                raise SilverError(f"{name}: no FHIR adapter for this table")
+            if sorted(t.get("from", [])) != sorted(fhir.required_inputs(name)):
+                raise SilverError(f"{name}: `from` must list the Bronze tables the adapter reads: "
+                                  f"{list(fhir.required_inputs(name))}")
         columns = t.get("columns") or {}
         bad = {c: ty for c, ty in columns.items() if ty not in TYPES}
         if not columns or bad:
@@ -121,7 +134,8 @@ def evaluate(bronze: DataFrame, t: dict[str, Any], cfg: dict[str, Any], parents:
     """One row per Bronze row: text columns (RAW prefix), typed columns, `_row_hash`, `_reasons` (quarantine) and
     `_dq_warnings`."""
     columns: dict[str, str] = t["columns"]
-    df = bronze.select(*[F.col(c).alias(RAW + c) for c in columns], *LINEAGE)
+    adapter_reasons = [fhir.REASONS] if fhir.REASONS in bronze.columns else []
+    df = bronze.select(*[F.col(c).alias(RAW + c) for c in columns], *LINEAGE, *adapter_reasons)
     df = df.select("*", *[parse(c, ty, cfg).alias(c) for c, ty in columns.items()])
     # Row identity: hash of the text as received (also the change-detection key between snapshots).
     df = df.withColumn("_row_hash", F.sha2(F.to_json(F.struct(*[F.col(RAW + c).alias(c) for c in columns])), 256))
@@ -150,7 +164,8 @@ def evaluate(bronze: DataFrame, t: dict[str, Any], cfg: dict[str, Any], parents:
     for rule in t.get("rules", []):
         failed = ~F.coalesce(F.expr(rule["check"]), F.lit(True))
         (reasons if rule["severity"] == "quarantine" else warnings).append(F.when(failed, F.lit(rule["id"])))
-    return df.withColumn("_reasons", tags(reasons)).withColumn("_dq_warnings", tags(warnings))
+    all_reasons = F.concat(F.col(fhir.REASONS), tags(reasons)) if adapter_reasons else tags(reasons)
+    return df.withColumn("_reasons", all_reasons).withColumn("_dq_warnings", tags(warnings))
 
 
 def counts(df: DataFrame, column: str) -> dict[str, int]:
@@ -168,20 +183,33 @@ def fingerprint(df: DataFrame) -> str:
 def build_table(spark: SparkSession, run: RunContext, source: str, cfg: dict[str, Any], table: str,
                 ledger: list[dict[str, Any]], parents: dict[str, DataFrame], result: dict[str, Any]) -> None:
     t = cfg["tables"][table]
-    batch = latest_batch(ledger, table)
-    result.update(bronze_run_id=batch["run_id"], bronze_rows=batch["rows"])
-    bronze = spark.read.parquet(lake.data_location(batch["path"]))
+    adapted = None
+    if cfg.get("adapter") == "fhir":
+        try:
+            adapted = fhir.adapt(spark, table, ledger, latest_batch)
+        except fhir.AdapterError as exc:
+            raise SilverError(str(exc)) from exc
+        bronze, expected_rows = adapted.df, adapted.accounting["rows"]
+        batch_info: dict[str, Any] = {"bronze_run_id": adapted.inputs[0]["run_id"], "bronze_inputs": adapted.inputs}
+        result.update(bronze_run_id=adapted.inputs[0]["run_id"], bronze_rows=expected_rows, adapter=adapted.accounting)
+    else:
+        batch = latest_batch(ledger, table)
+        result.update(bronze_run_id=batch["run_id"], bronze_rows=batch["rows"])
+        bronze, expected_rows = spark.read.parquet(lake.data_location(batch["path"])), batch["rows"]
+        batch_info = {"bronze_run_id": batch["run_id"], "bronze_file": batch["file"], "bronze_sha256": batch["sha256"]}
     data_columns = [c for c in bronze.columns if not c.startswith("_")]
     new = [c for c in data_columns if c not in t["columns"]]
     missing = [c for c in t["columns"] if c not in data_columns]
     if new or missing:
+        if adapted:
+            adapted.df.unpersist()
         raise SilverError(f"schema contract: new columns {new}, missing columns {missing}")
     bronze_rows = bronze.count()
-    if bronze_rows != batch["rows"]:
-        raise SilverError(f"Bronze batch has {bronze_rows:,} rows, the ledger recorded {batch['rows']:,}")
+    if bronze_rows != expected_rows:
+        raise SilverError(f"Bronze batch has {bronze_rows:,} rows, the ledger recorded {expected_rows:,}")
 
     evaluated = evaluate(bronze, t, cfg, parents).persist()
-    stamp = [F.lit(batch["run_id"]).alias("_bronze_run_id"), F.lit(run.run_id).alias("_silver_run_id")]
+    stamp = [F.lit(batch_info["bronze_run_id"]).alias("_bronze_run_id"), F.lit(run.run_id).alias("_silver_run_id")]
     silver = evaluated.where(F.size("_reasons") == 0).select(
         *t["columns"], "_dq_warnings", "_row_hash", *LINEAGE, *stamp)
     quarantine = evaluated.where(F.size("_reasons") > 0).select(
@@ -203,9 +231,8 @@ def build_table(spark: SparkSession, run: RunContext, source: str, cfg: dict[str
             raise SilverError(f"silver {silver_rows:,} + quarantine {quarantine_rows:,} != bronze {bronze_rows:,}")
         if rate > cfg["max_quarantine_rate"]:
             raise SilverError(f"quarantine rate {rate:.2%} above {cfg['max_quarantine_rate']:.2%}; not published")
-        lineage = {"source": source, "table": table, "silver_run_id": run.run_id, "bronze_run_id": batch["run_id"],
-                   "bronze_file": batch["file"], "bronze_sha256": batch["sha256"], "bronze_rows": bronze_rows,
-                   "silver_rows": silver_rows, "quarantine_rows": quarantine_rows,
+        lineage = {"source": source, "table": table, "silver_run_id": run.run_id, **batch_info,
+                   "bronze_rows": bronze_rows, "silver_rows": silver_rows, "quarantine_rows": quarantine_rows,
                    "fingerprint": result["fingerprint"], "config_sha256": config_sha256(),
                    "code_sha256": run.code_sha256, "built_at": utc_now()}
         lake.write_text(lake.join(tmp_silver, "_lineage.json"), json.dumps(lineage, indent=2) + "\n")
@@ -213,6 +240,8 @@ def build_table(spark: SparkSession, run: RunContext, source: str, cfg: dict[str
         lake.publish("silver", source, table, run.run_id)
     finally:
         evaluated.unpersist()
+        if adapted:
+            adapted.df.unpersist()
         for layer in ("silver", "quarantine"):
             lake.cleanup(layer, source, run.run_id, [table])
     parents[table] = spark.read.parquet(lake.published("silver", source, table))
@@ -279,7 +308,10 @@ def write_evidence(source: str, cfg: dict[str, Any], run: RunContext, results: l
         f"| Code | package SHA-256 `{run.code_sha256[:16]}`; git HEAD at run time "
         f"`{(run.git_commit or 'unknown')[:12]}` |",
         f"| Config | `config/lakehouse/silver.yaml` SHA-256 `{config_sha256()[:16]}` |",
-        f"| Input | latest batch per table in `data/bronze/{source}/_ledger.jsonl` |",
+        (f"| Input | latest batch per table in `data/bronze/{source}/_ledger.jsonl` |" if not cfg.get("adapter") else
+         f"| Input | latest batch of each FHIR resource table in `data/bronze/{source}/_ledger.jsonl`, turned into "
+         "text columns by the FHIR adapter (`src/omop_lakehouse/silver/fhir.py`); Bronze rows below are the rows the "
+         "adapter produced, see the adapter accounting |"),
         f"| Output | `data/silver/{source}/<table>/` (typed), `data/quarantine/{source}/<table>/` (text as "
         "received + `_reasons`); both carry `_row_hash`, `_dq_warnings`, Bronze lineage and run ids |",
         f"| Gate | silver + quarantine = bronze per table; quarantine rate <= {cfg['max_quarantine_rate']:.0%} |",
@@ -296,6 +328,20 @@ def write_evidence(source: str, cfg: dict[str, Any], run: RunContext, results: l
         lines.append(f"| {r['table']} | `{r.get('bronze_run_id', '-')}` | {fmt(r.get('bronze_rows'))} | "
                      f"{fmt(r.get('silver_rows'))} | {fmt(r.get('quarantine_rows'))} | {balance} | {rate} | "
                      f"{fmt(warned)} | `{r.get('fingerprint', '-')}` | {r['status']} | {r.get('note', '')} |")
+    if cfg.get("adapter") == "fhir":
+        lines += ["", "## FHIR adapter: row accounting (counted on the data)", "",
+                  "resources read - left out + added by expansion = rows produced (the rows Silver balances against).",
+                  "", "| Table | Bronze inputs | Resources read | Left out | Added by expansion | Rows produced |",
+                  "| --- | --- | ---: | --- | ---: | ---: |"]
+        for r in results:
+            a, inputs = r.get("adapter"), ", ".join(cfg["tables"][r["table"]].get("from", []))
+            if not a:
+                lines.append(f"| {r['table']} | {inputs} | - | - | - | - |")
+                continue
+            left = {k.split(":", 1)[1]: v for k, v in a.items() if k.startswith("left_out:")}
+            left_text = "; ".join(f"{v:,} ({k.replace('_', ' ')})" for k, v in left.items()) or "0"
+            lines.append(f"| {r['table']} | {inputs} | {a['resources']:,} | {left_text} | "
+                         f"{a['added_by_expansion']:,} | {a['rows']:,} |")
     lines += ["", "## Checks and rules (rows flagged; a row can carry more than one reason)", "",
               "| Table | Check | Severity | Definition | Rows flagged |", "| --- | --- | --- | --- | ---: |"]
     for r in results:
@@ -307,6 +353,8 @@ def write_evidence(source: str, cfg: dict[str, Any], run: RunContext, results: l
                    ("key_conflict", f"different rows with the same key ({', '.join(t['key'])})")]
         generic += [(f"orphan:{'+'.join(ref['columns'])}->{ref['table']}", f"no matching {ref['table']} row")
                     for ref in t.get("references", [])]
+        if cfg.get("adapter") == "fhir":
+            generic.append(("unresolved_ref:<column>", "a FHIR reference that does not resolve to a Bronze resource"))
         evaluated = "reasons" in r
         for check, definition in generic:
             pattern = "<" in check

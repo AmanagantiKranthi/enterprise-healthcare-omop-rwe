@@ -913,6 +913,176 @@ sources:
     max_quarantine_rate: 0.01
     tables: *cms_tables
 
+  # MIMIC-IV Clinical Database Demo on FHIR 2.1.0 (Week 8, FHIR R4 track): the same 100 patients as mimic_iv_demo.
+  # Bronze holds each FHIR resource as raw JSON; the FHIR adapter (src/omop_lakehouse/silver/fhir.py) turns the
+  # resources into text columns named like the MIMIC-IV tables, and the checks below run on them exactly as above.
+  # `from`: the Bronze tables the adapter reads (the first one gives the rows; the others resolve references).
+  #
+  # Checked against the MIMIC-IV Demo CSV files on 2026-12-13 (counts only, on the owner's machine):
+  # - dateTime offsets are -04:00/-05:00 by date (DST); dropping the offset gives the CSV local time for all 275
+  #   admissions. Exception: 48 lab times in March are one hour later than the CSV (a CSV time inside the spring-
+  #   forward hour, moved by the converter); kept as FHIR has them and reported in the reconciliation.
+  # - the Patient and Encounter references of Encounter, Condition, Procedure and lab Observation resources all
+  #   resolve; Encounter ids are unique across the hospital, ED and ICU files.
+  # - diagnoses (hadm_id, subject_id, icd_code, icd_version) and procedures (hadm_id, icd_code, icd_version,
+  #   chartdate) are equal multisets in both formats.
+  # - a pharmacy order is one MedicationRequest; a multi-component order (BASE + MAIN, some with ADDITIVE) names a
+  #   MedicationMix whose ingredients are the prescriptions rows: 12,382 + 5,705 = 18,087 rows, as in the CSV. The
+  #   2,327 POE orders have no pharmacy id and are not prescriptions rows: left out, counted in the evidence.
+  # Not carried by FHIR, so not in these tables (never invented): patients anchor_age, anchor_year,
+  # anchor_year_group; admissions admission_type, deathtime, insurance, language, hospital_expire_flag; diagnoses and
+  # procedures seq_num; prescriptions drug_type, prod_strength and doses. FHIR adds: birth_date, OMB race and
+  # ethnicity codes, encounter class and priority, the lab comparator, and the FHIR resource id of every row.
+  mimic_iv_fhir_demo:
+    adapter: fhir
+    timestamp_format: "yyyy-MM-dd HH:mm:ss"
+    date_format: "yyyy-MM-dd"
+    max_quarantine_rate: 0.01
+    tables:
+      patients:
+        from: [mimic_patient]
+        columns:
+          subject_id: int
+          gender: string
+          birth_date: date
+          dod: date
+          race_code: string
+          race_text: string
+          ethnicity_code: string
+          marital_status: string
+          resource_id: string
+        required: [subject_id, gender, birth_date, resource_id]
+        key: [subject_id]
+        rules:
+          - {id: FPAT-1, severity: quarantine, check: "gender IN ('M', 'F')",
+             note: "FHIR gender male/female is recorded as M/F, as in MIMIC; anything else is not mapped"}
+          - {id: FPAT-W1, severity: warn, check: "dod >= birth_date", note: "death before birth"}
+
+      admissions:
+        from: [mimic_encounter, mimic_encounter_ed, mimic_patient]
+        columns:
+          subject_id: int
+          hadm_id: int
+          admittime: timestamp
+          dischtime: timestamp
+          encounter_class: string
+          priority: string
+          admission_location: string
+          discharge_location: string
+          edregtime: timestamp
+          edouttime: timestamp
+          resource_id: string
+        required: [subject_id, hadm_id, admittime, resource_id]
+        key: [hadm_id]
+        references:
+          - {columns: [subject_id], table: patients}
+        rules:
+          - {id: ADM-1, severity: quarantine, check: "dischtime >= admittime",
+             note: "a stay cannot end before it starts (OMOP visit_end_date >= visit_start_date)"}
+          - {id: ADM-W1, severity: warn, check: "dischtime IS NOT NULL", note: "OMOP visit_end_date is required"}
+          - {id: ADM-W3, severity: warn, check: "edouttime >= edregtime", note: "ED stay ends before it starts"}
+          - {id: ADM-W4, severity: warn, check: "edregtime <= admittime",
+             note: "ED registration (earliest linked ED Encounter) after admission"}
+
+      diagnoses_icd:
+        from: [mimic_condition, mimic_patient, mimic_encounter]
+        columns:
+          subject_id: int
+          hadm_id: int
+          icd_code: string
+          icd_version: smallint
+          resource_id: string
+        required: [subject_id, hadm_id, icd_code, icd_version, resource_id]
+        key: [resource_id]                 # no seq_num in FHIR; the same code can appear twice in one stay
+        references:
+          - {columns: [subject_id], table: patients}
+          - {columns: [hadm_id], table: admissions}
+          - {columns: [hadm_id, subject_id], table: admissions}
+        rules:
+          - {id: DX-1, severity: quarantine, check: "icd_version IN (9, 10)",
+             note: "the code system must be MIMIC ICD-9 or ICD-10 diagnoses"}
+
+      procedures_icd:
+        from: [mimic_procedure, mimic_patient, mimic_encounter]
+        columns:
+          subject_id: int
+          hadm_id: int
+          chartdate: date
+          icd_code: string
+          icd_version: smallint
+          resource_id: string
+        required: [subject_id, hadm_id, chartdate, icd_code, icd_version, resource_id]
+        key: [resource_id]
+        references:
+          - {columns: [subject_id], table: patients}
+          - {columns: [hadm_id], table: admissions}
+          - {columns: [hadm_id, subject_id], table: admissions}
+        rules:
+          - {id: PX-1, severity: quarantine, check: "icd_version IN (9, 10)",
+             note: "the code system must be MIMIC ICD-9 or ICD-10 procedures"}
+
+      labevents:
+        from: [mimic_observation_labevents, mimic_patient, mimic_encounter]
+        files: 2
+        columns:
+          labevent_id: int
+          subject_id: int
+          hadm_id: int
+          itemid: int
+          charttime: timestamp
+          storetime: timestamp
+          value: string
+          valuenum: double
+          comparator: string
+          valueuom: string
+          ref_range_lower: double
+          ref_range_upper: double
+          priority: string
+          status: string
+          resource_id: string
+        required: [labevent_id, subject_id, itemid, resource_id]
+        key: [labevent_id]
+        references:
+          - {columns: [subject_id], table: patients}
+          - {columns: [hadm_id], table: admissions}                # NULL for labs outside a hospital stay
+          - {columns: [hadm_id, subject_id], table: admissions}
+        rules:
+          - {id: LAB-1, severity: quarantine, check: "charttime IS NOT NULL",
+             note: "OMOP measurement_date is required"}
+          - {id: LAB-W1, severity: warn, check: "ref_range_lower <= ref_range_upper", note: "reference range reversed"}
+          - {id: LAB-W2, severity: warn, check: "comparator IS NULL OR comparator IN ('<', '<=', '>', '>=')",
+             note: "FHIR Quantity comparator outside the R4 value set"}
+          - {id: LAB-W3, severity: warn, check: "NOT (value RLIKE '[0-9][eE][-+]?[0-9]')",
+             note: "number text in E-notation: Spark's JSON parser renders numbers below 0.001 or from 1e7 up that way
+               (none on 2026-12-13; valuenum is not affected)"}
+
+      prescriptions:
+        from: [mimic_medication_request, mimic_patient, mimic_encounter, mimic_medication_mix, mimic_medication]
+        columns:
+          subject_id: int
+          hadm_id: int
+          pharmacy_id: int
+          ingredient_seq: smallint
+          starttime: timestamp
+          stoptime: timestamp
+          drug: string
+          ndc: string
+          formulary_drug_cd: string
+          route: string
+          status: string
+          medication_resource_id: string
+          resource_id: string
+        required: [subject_id, pharmacy_id, ingredient_seq, drug, resource_id]
+        key: [pharmacy_id, ingredient_seq]
+        references:
+          - {columns: [subject_id], table: patients}
+          - {columns: [hadm_id], table: admissions}
+          - {columns: [hadm_id, subject_id], table: admissions}
+        rules:
+          - {id: RX-W1, severity: warn, check: "stoptime >= starttime", note: "order stops before it starts"}
+          - {id: RX-W2, severity: warn, check: "starttime IS NOT NULL",
+             note: "the MedicationRequest has no dispenseRequest.validityPeriod"}
+
 # Vocabulary snapshot (src/omop_lakehouse/silver/vocab_snapshot.py): the part of the OHDSI vocabulary the condition
 # transform needs, read once from PostgreSQL and kept as Parquet next to Silver, so OMOP transforms read files only
 # (the same pattern on AWS: vocabulary in S3, no database call from Glue). Stays local (git-ignored).
