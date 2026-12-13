@@ -93,8 +93,9 @@ data "aws_iam_policy_document" "audit_key" {
       identifiers = ["logs.${var.region}.amazonaws.com"]
     }
 
+    # A string condition key (Access Analyzer TYPE_MISMATCH with ArnEquals, 2026-12-13); the value is exact.
     condition {
-      test     = "ArnEquals"
+      test     = "StringEquals"
       variable = "kms:EncryptionContext:aws:logs:arn"
       values   = [local.trail_log_group_arn]
     }

@@ -13,6 +13,8 @@ Written by `scripts/aws_glue.py` (ADR-008 AW-12).
   PostgreSQL tables, the cohort and mart comparisons (aggregates compared, never shown), and the RPU-seconds charged.
 - `monitoring.md`: written by `scripts/aws_monitoring_check.py`: the alert path (subscription, trail delivery, the
   deployed filter and rule patterns against sample events, alarm actions).
+- `iam_review.md`, `cost.md`: written by `scripts/aws_review.py`: IAM Access Analyzer findings for every project
+  policy and what each service role may do; cost per service and record type for the month so far.
 - `glue_runs.md`: every job run, failed ones included, with time, DPU-seconds, cost and the fingerprint comparison
   with the local evidence of the same step.
 

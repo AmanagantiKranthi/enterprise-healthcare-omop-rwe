@@ -173,13 +173,28 @@ Glue 6.0 standard, so the price does not argue for an early Spark 4 migration (A
   `scripts/aws_monitoring_check.py` (`docs/evidence/aws/monitoring.md`): the deployed filter and rule patterns tested
   against sample events (CloudWatch Logs `TestMetricFilter`, EventBridge `TestEventPattern`), all 15 checks pass, and
   a test alarm (`SetAlarmState`) reached the inbox. The first e-mail subscription was never confirmed and SNS deleted
-  it after 48 hours; `terraform apply` created it again. Cost: about USD 0.60 per month (2 alarms, 1 custom metric,
-  log ingestion).
+  it after 48 hours; `terraform apply` created it again. Cost: list price about USD 0.60 per month (2 alarms, 1
+  custom metric, log ingestion); in this account all of it falls in the CloudWatch always-free tier (Free Tier API,
+  2026-12-13: 0.26 of 10 alarm-months, 0.08 of 5 GB log ingestion).
+- Policy review (Task 5, 2026-12-13, `scripts/aws_review.py iam`, `docs/evidence/aws/iam_review.md`): IAM Access
+  Analyzer `ValidatePolicy` on all 16 policies the project wrote (deployer group, the three service roles' trust and
+  inline policies, six bucket policies, two key policies, the topic policy): no errors or security warnings. Its two
+  remaining findings were fixed: a redundant log ARN in the Glue role (`REDUNDANT_RESOURCE`) and `ArnEquals` on the
+  string key `kms:EncryptionContext:aws:logs:arn` in the audit key policy (`TYPE_MISMATCH`, now `StringEquals`); the
+  trail kept delivering to CloudWatch Logs after the change. The deployer's `PowerUserAccess` stays the known gap of
+  AW-2.
+- Cost to 2026-12-13 (`scripts/aws_review.py cost`, `docs/evidence/aws/cost.md`, whole account): USD 2.26 usage +
+  USD 0.41 tax (GST) = USD 2.67; Glue 1.65, KMS 0.45, S3 0.12, Secrets Manager 0.05. Cost Explorer shows no Redshift
+  line, although `SYS_SERVERLESS_USAGE` measured 2,880 RPU-seconds (USD 0.34 at list price) on 2026-12-08, and the
+  Free Tier API lists no Redshift offer: open, to be checked against the December bill.
 - Budget alert e-mail: AWS Budgets requires recipients added on or after 2026-09-30 to verify their address before
   alerts are delivered. The recipient was verified on 2026-12-05 (Budgets console: "1/1 email verified", 4 alerts).
   The account also holds an older budget `AWS-Lakehouse-Monthly-Limit` (USD 5) that this project does not manage.
 - Teardown: KMS keys scheduled for deletion are not charged; buckets holding objects are kept unless
-  `force_destroy_buckets = true`.
+  `force_destroy_buckets = true`. Decision 2026-12-13 (project owner): keep the stack until the end of Week 8, for
+  interview preparation on the live system (about USD 3 per month: two KMS keys, the secret, storage), then
+  `terraform destroy` and delete the Redshift log groups `/aws/redshift/omop-lakehouse-dev/*`, which Redshift created
+  outside Terraform. This replaces the "destroy at the end of Week 7" of AW-7.
 
 ## References
 

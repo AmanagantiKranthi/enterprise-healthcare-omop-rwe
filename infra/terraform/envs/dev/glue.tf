@@ -38,9 +38,9 @@ locals {
     "arn:${data.aws_partition.current.partition}:glue:${var.region}:${var.account_id}:database/${aws_glue_catalog_database.lake.name}",
     "arn:${data.aws_partition.current.partition}:glue:${var.region}:${var.account_id}:table/${aws_glue_catalog_database.lake.name}/*",
   ]
+  # One pattern covers the groups and their streams (Access Analyzer REDUNDANT_RESOURCE, 2026-12-13).
   glue_log_arns = [
     "arn:${data.aws_partition.current.partition}:logs:${var.region}:${var.account_id}:log-group:/aws-glue/*",
-    "arn:${data.aws_partition.current.partition}:logs:${var.region}:${var.account_id}:log-group:/aws-glue/*:*",
   ]
 }
 

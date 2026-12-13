@@ -94,7 +94,8 @@ def main(argv: list[str] | None = None) -> int:
     results.append(("Trail logging and sending to CloudWatch Logs",
                     status["IsLogging"] and LOG_GROUP in described.get("CloudWatchLogsLogGroupArn", "")
                     and delivered is not None and not error,
-                    f"last delivery {delivered.astimezone(UTC):%Y-%m-%d %H:%M} UTC" if delivered else f"no delivery yet {error or ''}"))
+                    f"last delivery {delivered.astimezone(UTC):%Y-%m-%d %H:%M} UTC" if delivered
+                    else f"no delivery yet {error or ''}"))
 
     filters = logs.describe_metric_filters(logGroupName=LOG_GROUP, filterNamePrefix=ROOT_ALARM)["metricFilters"]
     samples = cloudtrail_samples()
