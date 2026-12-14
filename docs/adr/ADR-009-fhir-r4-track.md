@@ -1,10 +1,7 @@
 # ADR-009: FHIR R4 track — MIMIC-IV Demo on FHIR to OMOP CDM 5.4 `cdm_mimic_fhir`
 
 - Status: Accepted (2026-12-13)
-- Decided by: Claude (AI assistant), under the project owner's blanket approval for Milestone 8, except FH-D1,
-  where the owner chose option 1; no item-by-item owner review recorded
-- Author and implementer: Claude (AI assistant); the owner ran the commands, tests and commits on his machine.
-  Roles per milestone in `docs/project_roles.md`
+- Roles: FH-D1 decided by the project owner (option 1); other roles in `docs/project_roles.md`
 - References: PhysioNet *MIMIC-IV Clinical Database Demo on FHIR* 2.1.0 (published Aug. 27, 2025),
   DOI 10.13026/vphg-y548, ODbL 1.0, open access; the base specs `config/mappings/mimic_iv_demo/` (ADR-001 CDM 5.4,
   ADR-002 dataset tracks); vocabulary release `v5.0 29-AUG-26`.
