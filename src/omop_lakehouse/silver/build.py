@@ -23,6 +23,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import re
 import sys
 from functools import reduce
 from pathlib import Path
@@ -37,12 +38,14 @@ from omop_lakehouse.common.paths import repo_root
 from omop_lakehouse.common.runlog import RunContext, utc_now
 from omop_lakehouse.common.spark import get_spark
 from omop_lakehouse.ingestion.bronze import read_ledger
-from omop_lakehouse.silver import fhir
+from omop_lakehouse.silver import fhir, incremental
 
 TYPES = {"string", "smallint", "int", "bigint", "double", "date", "timestamp"}
 SEVERITIES = {"quarantine", "warn"}
 RAW = "__raw_"                                   # prefix of the text columns while typed columns are evaluated
 LINEAGE = ("_source_file", "_source_sha256")     # carried over from Bronze
+IDENTIFIER = re.compile(r"^[a-z][a-z0-9_]*$")
+INCREMENTAL_KEYS = {"version_time", "business_date"}
 
 
 class SilverError(RuntimeError):
@@ -102,6 +105,29 @@ def check_config(cfg: dict[str, Any]) -> None:
         if len(ids) != len(set(ids)) or any(r.get("severity") not in SEVERITIES for r in t.get("rules", [])):
             raise SilverError(f"{name}: rule ids must be unique and severity one of {sorted(SEVERITIES)}")
         earlier.append(name)
+    check_incremental(cfg)
+
+
+def check_incremental(cfg: dict[str, Any]) -> None:
+    """Tables under `incremental:` (silver/incremental.py): Delta tables merged by key from Bronze change sets."""
+    for name, spec in (cfg.get("incremental") or {}).items():
+        t = cfg["tables"].get(name)
+        if t is None:
+            raise SilverError(f"incremental: {name!r} is not a table of this source")
+        if cfg.get("adapter"):
+            raise SilverError(f"incremental: {name}: not supported with an adapter")
+        unknown = sorted(set(spec) - INCREMENTAL_KEYS)
+        bad = [c for c in (*t["columns"], *t["key"]) if not IDENTIFIER.match(c)]
+        if unknown or "version_time" not in spec or bad:
+            raise SilverError(f"incremental: {name}: needs version_time (allowed keys {sorted(INCREMENTAL_KEYS)}, "
+                              f"unknown {unknown}); column names must be identifiers {bad}")
+        for setting in ("version_time", "business_date"):
+            column = spec.get(setting)
+            if column is None or (setting == "version_time" and column == incremental.EXTRACTED_AT):
+                continue
+            if t["columns"].get(column) not in ("date", "timestamp"):
+                raise SilverError(f"incremental: {name}: {setting} {column!r} must be a date or timestamp column"
+                                  + (f" or {incremental.EXTRACTED_AT}" if setting == "version_time" else ""))
 
 
 def latest_batch(ledger: list[dict[str, Any]], table: str) -> dict[str, Any]:
@@ -263,16 +289,30 @@ def parent_tables(spark: SparkSession, source: str, cfg: dict[str, Any], selecte
             if name in selected:
                 raise SilverError(f"referenced table {name!r} failed in this run")
             entry = (base or {}).get("tables", {}).get(name)
-            info = snapshot.published_lineage(source, name)
-            if entry is None or info is None:
+            if entry is None:
                 raise SilverError(f"referenced table {name!r} is not in the current Silver snapshot (run it first)")
-            if info["silver_run_id"] != entry["version"]:
-                raise SilverError(f"referenced table {name!r}: the published table is run {info['silver_run_id']}, "
-                                  f"the current snapshot names run {entry['version']} (rerun {name})")
-            parents[name] = spark.read.parquet(lake.published("silver", source, name))
+            if entry["format"] == "delta":
+                parents[name] = incremental.read_version(spark, incremental.location("silver", source, name),
+                                                         entry["version"])
+            else:
+                info = snapshot.published_lineage(source, name)
+                if info is None or info["silver_run_id"] != entry["version"]:
+                    raise SilverError(f"referenced table {name!r}: the published table is not the version of the "
+                                      f"current snapshot ({entry['version']}); rerun {name}")
+                parents[name] = spark.read.parquet(info["path"])
             versions[name] = entry["version"]
         used[name] = versions[name]
     return used
+
+
+def hold(result: dict[str, Any], why: str) -> None:
+    """A table that passed but is not published. A Delta table already holds its merged version; it is not in a
+    snapshot, so readers keep reading the version the current snapshot names."""
+    if result.get("format") == "delta":
+        result.update(status="HELD", note=f"merged into Delta version {result['version']}, not in a Silver snapshot: "
+                                          f"{why}; readers keep the current snapshot's version")
+    else:
+        result.update(status="HELD", note=f"checks passed; not published: {why}")
 
 
 def publish_run(run: RunContext, source: str, cfg: dict[str, Any], selected: list[str],
@@ -283,9 +323,10 @@ def publish_run(run: RunContext, source: str, cfg: dict[str, Any], selected: lis
     tables = {name: entry for name, entry in (base or {}).get("tables", {}).items() if name not in built}
     carried = sorted(tables)
     for name, r in built.items():
-        tables[name] = snapshot.table_entry(version=run.run_id, fingerprint=r["fingerprint"], rows=r["silver_rows"],
-                                            quarantine_rows=r["quarantine_rows"], bronze=r["bronze"],
-                                            validated_against=r["validated_against"], built_by=run.run_id)
+        tables[name] = snapshot.table_entry(version=r.get("version", run.run_id), fingerprint=r["fingerprint"],
+                                            rows=r["silver_rows"], quarantine_rows=r["quarantine_rows"],
+                                            bronze=r["bronze"], validated_against=r["validated_against"],
+                                            built_by=run.run_id, fmt=r.get("format", "parquet"))
     manifest = {"snapshot_id": run.run_id, "source": source, "created_at": utc_now(),
                 "parent_snapshot_id": (base or {}).get("snapshot_id"), "silver_run_id": run.run_id,
                 "config_sha256": config_sha256(), "code_sha256": run.code_sha256, "git_commit": run.git_commit,
@@ -293,11 +334,12 @@ def publish_run(run: RunContext, source: str, cfg: dict[str, Any], selected: lis
     found = snapshot.problems(manifest, list(cfg["tables"]))
     if found:
         for r in results:
-            r.update(status="HELD", note="checks passed; not published: the Silver snapshot would not be consistent")
+            hold(r, "the Silver snapshot would not be consistent")
         return {"committed": False, "problems": found}
     for name in selected:
-        lake.publish("quarantine", source, name, run.run_id)
-        lake.publish("silver", source, name, run.run_id)
+        if built[name].get("format", "parquet") == "parquet":   # Delta tables committed while merging
+            lake.publish("quarantine", source, name, run.run_id)
+            lake.publish("silver", source, name, run.run_id)
     snapshot.commit(source, manifest)
     return {"committed": True, "snapshot_id": run.run_id, "built": sorted(built), "carried_over": carried,
             "problems": []}
@@ -325,13 +367,19 @@ def run_silver(spark: SparkSession, source: str, *, tables: list[str] | None = N
                 with run.step(f"silver:{table}") as record:
                     result["validated_against"] = parent_tables(spark, source, cfg, selected, parents, versions,
                                                                 base, table)
-                    build_table(spark, run, source, cfg, table, ledger, parents, result)
-                    versions[table] = run.run_id
+                    if table in (cfg.get("incremental") or {}):
+                        incremental.merge_table(spark, run, source, cfg, table, ledger, parents, result,
+                                                sys.modules[__name__])
+                        record["metrics"] = {"incremental": result["incremental"]}
+                    else:
+                        build_table(spark, run, source, cfg, table, ledger, parents, result)
+                    versions[table] = result.get("version", run.run_id)
                     record["inputs"] = {"bronze_run_id": result["bronze_run_id"],
                                         "bronze_rows": result["bronze_rows"]}
                     record["outputs"] = {k: result[k] for k in ("silver_rows", "quarantine_rows", "fingerprint")}
-                    record["metrics"] = {"reasons": result["reasons"], "warnings": result["warnings"]}
-            except SilverError as exc:
+                    record["metrics"] = {**record.get("metrics", {}), "reasons": result["reasons"],
+                                         "warnings": result["warnings"]}
+            except (SilverError, incremental.IncrementalError) as exc:
                 result.update(status="FAIL", note=str(exc))
             except Exception as exc:  # noqa: BLE001 - one failing table must not hide the others; reported as FAIL
                 first_line = str(exc).strip().splitlines()[0] if str(exc).strip() else ""
@@ -342,8 +390,7 @@ def run_silver(spark: SparkSession, source: str, *, tables: list[str] | None = N
             if failed:
                 for r in results:
                     if r["status"] == "PASS":
-                        r.update(status="HELD", note=f"checks passed; not published because {failed} failed "
-                                                     "(a run publishes all its tables or none)")
+                        hold(r, f"{failed} failed (a run publishes all its tables or none)")
                 outcome: dict[str, Any] = {"committed": False, "problems": [f"failed tables: {failed}"]}
             else:
                 outcome = publish_run(run, source, cfg, selected, results, base)
@@ -373,6 +420,30 @@ def snapshot_line(outcome: dict[str, Any] | None) -> str:
     return "| Snapshot | **not committed**, nothing published: " + "; ".join(outcome["problems"]) + " |"
 
 
+def incremental_evidence(results: list[dict[str, Any]]) -> list[str]:
+    """Per merged batch of each incremental (Delta) table: what survivorship did with its rows."""
+    merged = [r for r in results if r.get("incremental")]
+    if not merged:
+        return []
+    lines = ["", "## Incremental tables (Delta Lake, merged by key; ADR-011)", "",
+             "Each Bronze batch not yet in the table, in ledger order. inserted = new key (late = older business date "
+             "than the newest already merged); unchanged = same version again (replay); corrected = newer version, "
+             "updated; stale = older version, not applied (kept in `_superseded`).", "",
+             "| Table | Delta version (commit) | Bronze batch | Ingest seq | Bronze rows | Inserted | Late | "
+             "Corrected | Unchanged | Stale | Quarantined |",
+             "| --- | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"]
+    for r in merged:
+        info = r["incremental"]
+        if not info["batches"]:
+            lines.append(f"| {r['table']} | {r['version']} | no new batch ({info['skipped_batches']} already merged) "
+                         "| - | - | - | - | - | - | - | - |")
+        for b in info["batches"]:
+            lines.append(f"| {r['table']} | {b['delta_version']} | `{b['bronze_run_id']}` | {b['ingest_seq']} | "
+                         f"{b['bronze_rows']:,} | {b['inserted']:,} | {b['late_arriving']:,} | {b['corrected']:,} | "
+                         f"{b['unchanged']:,} | {b['stale']:,} | {b['quarantined']:,} |")
+    return lines
+
+
 def write_evidence(source: str, cfg: dict[str, Any], run: RunContext, results: list[dict[str, Any]]) -> Path:
     failed = [r for r in results if r["status"] != "PASS"]
     lines = [
@@ -391,6 +462,9 @@ def write_evidence(source: str, cfg: dict[str, Any], run: RunContext, results: l
          "adapter produced, see the adapter accounting |"),
         f"| Output | `data/silver/{source}/<table>/` (typed), `data/quarantine/{source}/<table>/` (text as "
         "received + `_reasons`); both carry `_row_hash`, `_dq_warnings`, Bronze lineage and run ids |",
+        *([f"| Incremental | {', '.join(f'`{t}`' for t in cfg['incremental'])}: Delta Lake tables; every Bronze batch "
+           "not yet merged, in ledger order, merged by key (latest version time wins); see the section below |"]
+          if cfg.get("incremental") else []),
         f"| Gate | silver + quarantine = bronze per table; quarantine rate <= {cfg['max_quarantine_rate']:.0%}; "
         "a run publishes all its tables or none, then commits one Silver snapshot (consistent parent versions) |",
         f"| Result | {len(results) - len(failed)}/{len(results)} tables PASS |",
@@ -400,13 +474,16 @@ def write_evidence(source: str, cfg: dict[str, Any], run: RunContext, results: l
         "| --- | --- | ---: | ---: | ---: | --- | ---: | ---: | --- | --- | --- |"]
     for r in results:
         balance = "-"
-        if r.get("silver_rows") is not None:
+        if r.get("format") == "delta" and r.get("incremental"):
+            balance = "ok per batch"       # incremental.merge_table checks each batch before merging it
+        elif r.get("silver_rows") is not None:
             balance = "ok" if r["silver_rows"] + r["quarantine_rows"] == r["bronze_rows"] else "MISMATCH"
         rate = f"{r['rate']:.2%}" if r.get("rate") is not None else "-"
         warned = sum((r.get("warnings") or {}).values()) if r.get("warnings") is not None else None
         lines.append(f"| {r['table']} | `{r.get('bronze_run_id', '-')}` | {fmt(r.get('bronze_rows'))} | "
                      f"{fmt(r.get('silver_rows'))} | {fmt(r.get('quarantine_rows'))} | {balance} | {rate} | "
                      f"{fmt(warned)} | `{r.get('fingerprint', '-')}` | {r['status']} | {r.get('note', '')} |")
+    lines += incremental_evidence(results)
     if cfg.get("adapter") == "fhir":
         lines += ["", "## FHIR adapter: row accounting (counted on the data)", "",
                   "resources read - left out + added by expansion = rows produced (the rows Silver balances against).",

@@ -13,7 +13,9 @@ the previous snapshot, and a run that rebuilds a parent without its children can
 
 Readers (the CDM builds) take the current snapshot, or a named one, and read every table at the version it names. A
 Parquet table keeps only its published version: its `_lineage.json` must name the same Silver run and fingerprint as
-the snapshot, or the read is refused (for example after a run that stopped between publishing and committing).
+the snapshot, or the read is refused (for example after a run that stopped between publishing and committing). A
+Delta table (incremental, silver/incremental.py) is read at the snapshot's Delta version (time travel) and must have
+the snapshot's row count and fingerprint, so an older snapshot can be rebuilt while its versions are kept.
 `allow_mismatch` reads anyway and reports every problem.
 """
 
@@ -29,7 +31,7 @@ from omop_lakehouse.common.runlog import utc_now
 
 DIRECTORY = "_snapshots"
 CURRENT = "_current.json"
-FORMATS = ("parquet",)
+FORMATS = ("parquet", "delta")
 
 
 class SnapshotError(RuntimeError):
@@ -56,7 +58,7 @@ def current(source: str) -> dict[str, Any] | None:
     return load(source, json.loads(lake.read_text(location))["snapshot_id"])
 
 
-def table_entry(*, version: str, fingerprint: str, rows: int, quarantine_rows: int, bronze: list[str],
+def table_entry(*, version: str | int, fingerprint: str, rows: int, quarantine_rows: int, bronze: list[str],
                 validated_against: dict[str, str], built_by: str, fmt: str = "parquet") -> dict[str, Any]:
     if fmt not in FORMATS:
         raise SnapshotError(f"unknown table format {fmt!r}")
@@ -98,6 +100,24 @@ def published_lineage(source: str, table: str) -> dict[str, Any] | None:
     return {**info, "path": path}
 
 
+def read_delta(spark: SparkSession, source: str, table: str,
+               entry: dict[str, Any]) -> tuple[DataFrame | None, str | None]:
+    """A Delta table at the snapshot's version (time travel), checked against the snapshot's row count and fingerprint.
+    Returns (frame, problem); the frame is None when the version cannot be read."""
+    from omop_lakehouse.silver import incremental  # local import: silver imports this module
+    from omop_lakehouse.silver.build import fingerprint
+
+    path = incremental.location("silver", source, table)
+    try:
+        frame = incremental.read_version(spark, path, entry["version"])
+        rows = frame.count()
+    except Exception as exc:  # noqa: BLE001 - a missing or vacuumed version is reported, not raised here
+        return None, f"{table}: Delta version {entry['version']} cannot be read ({type(exc).__name__})"
+    if (rows, fingerprint(frame)) != (entry["rows"], entry["fingerprint"]):
+        return frame, f"{table}: Delta version {entry['version']} does not match the snapshot's rows and fingerprint"
+    return frame, None
+
+
 def read(spark: SparkSession, source: str, tables: list[str] | tuple[str, ...], *, snapshot_id: str | None = None,
          allow_mismatch: bool = False) -> tuple[dict[str, DataFrame], dict[str, Any], dict[str, Any]]:
     """The Silver tables of one snapshot: (frames, lineage per table, snapshot info for the CDM lineage)."""
@@ -109,6 +129,15 @@ def read(spark: SparkSession, source: str, tables: list[str] | tuple[str, ...], 
     lineage: dict[str, Any] = {}
     for table in tables:
         entry = manifest["tables"].get(table)
+        if entry is not None and entry["format"] == "delta":
+            frame, problem = read_delta(spark, source, table, entry)
+            if problem:
+                found.append(problem)
+            if frame is not None:
+                frames[table] = frame
+                lineage[table] = {"silver_run_id": entry["built_by"], "silver_rows": entry["rows"],
+                                  "fingerprint": entry["fingerprint"], "delta_version": entry["version"]}
+            continue
         info = published_lineage(source, table)
         if info is None:
             found.append(f"{table}: no published Silver table")

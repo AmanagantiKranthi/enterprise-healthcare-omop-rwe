@@ -41,6 +41,18 @@ ADD --checksum=sha256:cab1cd67cfa25c25de4348e532298028288a877ba01c77d1619fe45416
     /opt/spark-jars/postgresql-42.7.10.jar
 ENV OMOP_JDBC_JAR=/opt/spark-jars/postgresql-42.7.10.jar
 
+# Delta Lake 3.3.2 (Apache-2.0) for the incremental Silver tables (ADR-011): delta-spark_2.12 and the delta-storage
+# jar it needs. Pinned by SHA-256; SHA-1 of the same bytes, for comparison with the .sha1 files Maven Central
+# publishes for io.delta 3.3.2: delta-spark_2.12 07fff11b74e7284eec27fe106f31c95b3acc8018,
+# delta-storage e24b01486ee7a26df8a2735eb186f4ee1821fc9e.
+ADD --checksum=sha256:4e92085d5d794cf949c50bb665b91384857cad58680c2d0bfc9c7ad353e98e85 --chmod=644 \
+    https://repo1.maven.org/maven2/io/delta/delta-spark_2.12/3.3.2/delta-spark_2.12-3.3.2.jar \
+    /opt/spark-jars/delta-spark_2.12-3.3.2.jar
+ADD --checksum=sha256:c096975a2ca97ccc9b4005aa5cce16c9ac3903139d340da6665b66ace67d7c36 --chmod=644 \
+    https://repo1.maven.org/maven2/io/delta/delta-storage/3.3.2/delta-storage-3.3.2.jar \
+    /opt/spark-jars/delta-storage-3.3.2.jar
+ENV OMOP_DELTA_JARS=/opt/spark-jars/delta-spark_2.12-3.3.2.jar,/opt/spark-jars/delta-storage-3.3.2.jar
+
 # Run as a non-root user.
 RUN useradd --create-home --uid 1000 spark
 USER spark
