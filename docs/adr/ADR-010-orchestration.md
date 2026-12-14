@@ -2,8 +2,8 @@
 
 - Status: Accepted (2026-12-14)
 - Decided by: the project owner approved the plan on 2026-12-14 (Dagster, the full DAG, Step Functions evaluated
-  only, a failure-recovery demonstration on the project machine, partitions = sources), as proposed by Claude
-- Author and implementer: Claude (AI assistant); roles per milestone in `docs/project_roles.md`
+  only, a failure-recovery demonstration on the project machine, partitions = sources)
+- Roles: see `docs/project_roles.md`
 - Addresses: hiring-manager audit finding H2 (about 16 manually started steps across Spark, Python and R; no DAG,
   retries or failure alerts)
 - Runbook: `docs/runbooks/orchestration.md`
