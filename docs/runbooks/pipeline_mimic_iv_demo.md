@@ -8,6 +8,22 @@ order. Every step writes an evidence file under `docs/evidence/` and the next st
 `spark` = `docker compose -f docker/compose.yaml --profile spark run --rm spark`;
 `hades` = `docker compose -f docker/compose.yaml --profile hades run --rm hades`.
 
+## Orchestrated run (ADR-010)
+
+Steps 1–9, the WebAPI record counts and check (`setup_webapi.py wait counts verify`; the registration of the source
+is one-time, `atlas_webapi.md`), the T2DM cohort and the RWE mart (`rwe_t2dm.md`) are nodes of the orchestrator's
+DAG (`docs/runbooks/orchestration.md`):
+
+```powershell
+.\.venv\Scripts\python.exe -m omop_lakehouse.orchestration run --source mimic_iv_demo
+```
+
+It retries transient failures, stops at a failed gate, and `resume --run-id <id>` restarts from the failed step. The
+constraints of step 5 run on every orchestrated run: keys and indices that exist are skipped. Two prerequisite checks
+run first as nodes too: `validate_sources.py` on the landing files (with `--download`, `fetch_sources.py` before it)
+and `apply_cdm_ddl.py --step schemas` / `--step tables`, which skip what exists. The table stays the reference for
+each step and for running one by hand.
+
 ## Prerequisites (Weeks 1–2, once)
 
 | Prerequisite | Command or runbook | Check |

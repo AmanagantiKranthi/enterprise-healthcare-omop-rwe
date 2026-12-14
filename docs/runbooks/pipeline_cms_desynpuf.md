@@ -14,6 +14,26 @@ Two sources use the same code and the same Silver contract (`config/lakehouse/si
 
 Synthetic data (CMS public use file), not real patients. Nothing under `data/` is committed.
 
+## Orchestrated run (ADR-010)
+
+These steps are nodes of the orchestrator's DAG (`docs/runbooks/orchestration.md`):
+
+```powershell
+.\.venv\Scripts\python.exe -m omop_lakehouse.orchestration backfill --sources etl_cms_de0 cms_desynpuf_sample1 --validate-specs
+```
+
+runs the fixture (steps 1, 2, 6, 7) and then Sample 1 (steps 3–5 and 8–16; before step 3, `validate_sources.py`
+checks the landing files). The orchestrator stops WebAPI and ATLAS before Sample 1 and starts them again before step
+14. It retries transient failures and stops at a failed gate; after a fix, `resume --run-id <id>` restarts from the
+failed step. Two differences from the table:
+- the constraints (step 10) run before the reconciliation (step 9), as in the MIMIC pipeline; neither step changes
+  the data, so the results are the same;
+- the results schema (step 11) is created with the CDM schemas before the build;
+- step 14 runs as `setup_webapi.py --source SYNPUF wait counts verify`: the first registration of the source
+  (`roles results source`) stays a one-time step by hand.
+
+The table stays the reference for each step and for running one by hand.
+
 ## Prerequisites
 
 | Prerequisite | Check |

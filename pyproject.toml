@@ -22,6 +22,8 @@ dependencies = [
 [project.optional-dependencies]
 # S3 storage (common/lake.py) outside AWS Glue.
 aws = ["boto3>=1.34"]
+# The orchestrator (omop_lakehouse.orchestration, ADR-010); the UI needs dagster-webserver.
+orchestration = ["dagster>=1.13,<1.14", "dagster-webserver>=1.13,<1.14"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

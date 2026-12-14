@@ -1,0 +1,11 @@
+# Dagster instance of the local orchestrator (ADR-010). `python -m omop_lakehouse.orchestration` copies this file to
+# DAGSTER_HOME (default data/_dagster, git-ignored) when it is missing; run and event storage are SQLite files there.
+
+# Runs started from the Dagster UI or by a UI backfill wait in a queue and start one at a time: the Spark and
+# PostgreSQL containers share one machine (docs/runbooks/pipeline_cms_desynpuf.md, memory). The command line runs
+# one run at a time by itself.
+run_queue:
+  max_concurrent_runs: 1
+
+telemetry:
+  enabled: false

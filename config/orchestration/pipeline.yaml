@@ -1,0 +1,293 @@
+# Orchestration catalog (ADR-010): the steps of docs/runbooks/pipeline_mimic_iv_demo.md,
+# pipeline_mimic_iv_fhir_demo.md, pipeline_cms_desynpuf.md, atlas_webapi.md and rwe_t2dm.md as one DAG.
+# Read by src/omop_lakehouse/orchestration/catalog.py; run with `python -m omop_lakehouse.orchestration`
+# (docs/runbooks/orchestration.md). Every command is an existing entry point, unchanged.
+
+defaults:
+  timeout_minutes: 60
+  # Retries apply to transient failures only (see `transient`); a failed gate fails at once. Delay before retry n:
+  # (2^n - 1) x delay_seconds, plus or minus up to delay_seconds (Dagster RetryPolicy, exponential, plus_minus).
+  retry: {max_retries: 2, delay_seconds: 30, backoff: exponential, jitter: plus_minus}
+  restart: safe
+
+# A failure is retried when the command timed out, exited with one of these codes or printed one of these texts.
+transient:
+  timeout_is_transient: true
+  exit_codes:
+    - 125   # docker could not create or start the container
+    - 137   # killed (SIGKILL), for example the container's memory limit
+    - 143   # terminated (SIGTERM)
+  patterns:
+    - Connection refused
+    - ConnectionRefusedError
+    - could not connect to server
+    - the database system is starting up
+    - server closed the connection unexpectedly
+    - Cannot connect to the Docker daemon
+    - error during connect
+    - failed to connect to the docker API     # Docker Desktop stopped (Windows, 2026-12-14 demonstration)
+    - Py4JNetworkError
+    - Answer from Java side is empty
+
+# Final failures (after the retries) go to every notifier. webhook: HTTPS only; the URL is read from the named
+# environment variable (never stored here), and without it the notifier is off.
+notifications:
+  - {type: log}
+  - {type: file, path: data/_orchestration/alerts.jsonl}
+  - {type: webhook, url_env: OMOP_ALERT_WEBHOOK_URL}
+
+# How a command starts. {python}: the orchestrator's interpreter (.venv); {container}: a container name, removed
+# with `docker rm -f` when the command times out; {env}: -e NAME=value for OMOP_PIPELINE_RUN_ID and the other
+# pipeline variables.
+runtimes:
+  host: ["{python}"]
+  docker: [docker]
+  spark: [docker, compose, -f, docker/compose.yaml, --profile, spark, run, --rm, --name, "{container}", "{env}",
+          spark]
+  # Sample 1 settings of docs/runbooks/pipeline_cms_desynpuf.md (heap well below the container's 6g limit).
+  spark_sample1: [docker, compose, -f, docker/compose.yaml, --profile, spark, run, --rm, --name, "{container}",
+                  -e, SPARK_DRIVER_MEMORY=4g, -e, SPARK_SHUFFLE_PARTITIONS=64, -e, "SPARK_MASTER=local[4]", "{env}",
+                  spark]
+  hades: [docker, compose, -f, docker/compose.yaml, --profile, hades, run, --rm, --name, "{container}", "{env}",
+          hades]
+
+# The DAG. `after`: nodes that must succeed first. `restart`: safe = a failed run may be re-executed from this node
+# without manual checks (`reason` says why); manual = the operator checks first (none today).
+nodes:
+  services_down:
+    reason: stopping containers that are already stopped does nothing
+  landing:
+    after: [services_down]
+    reason: fetch_sources checks every file against its SHA-256 and downloads only what is missing; validate_sources only reads
+  bronze:
+    after: [landing]
+    reason: a file already in the ledger is skipped; a batch interrupted before its ledger entry is ignored, because Silver reads the latest ledger batch
+  silver:
+    after: [bronze]
+    reason: a table is replaced only after its gates pass (atomic publish)
+  vocab_snapshot:
+    after: [silver]
+    reason: written again only when the release, the configuration or the custom map changed
+  mapping_specs:
+    after: [vocab_snapshot]
+    reason: read-only gates
+  cdm_tables:
+    after: [mapping_specs]
+    reason: apply_cdm_ddl skips objects that already exist
+  cdm_build:
+    after: [cdm_tables]
+    timeout_minutes: 120
+    reason: Parquet is published only after every gate; the PostgreSQL load swaps a shadow schema in one transaction (a failed load leaves the CDM unchanged); key maps keep the IDs
+  constraints:
+    after: [cdm_build]
+    reason: one transaction per schema and step; keys and indices that exist are skipped
+  reconcile:
+    after: [constraints]
+    timeout_minutes: 120
+    reason: reads the CDM only; reconcile_cms drops its work tables also when it fails
+  achilles:
+    after: [constraints]
+    timeout_minutes: 240
+    retry: {max_retries: 1}
+    reason: Achilles replaces its own results tables
+  dqd:
+    after: [constraints]
+    timeout_minutes: 360
+    retry: {max_retries: 1}
+    reason: writes a new result file; the evidence step reads the latest
+  dqd_report:
+    after: [dqd]
+    reason: rewrites its evidence from the latest DQD result
+  services_up:
+    after: [reconcile, achilles, dqd_report]
+    retry: {max_retries: 3}
+    reason: starting containers that already run does nothing
+  webapi_source:
+    after: [services_up]
+    reason: >-
+      wait and verify only read; counts rebuilds the record counts, needed after every Achilles run. The
+      registration (setup_webapi roles, results, source) is one-time setup, not a node: source cannot run again
+      once a cohort was generated on the source (foreign key from webapi.generation_cache, 2026-12-14)
+  cohort:
+    after: [webapi_source]
+    reason: upsert updates the definition, generate replaces the cohort rows, check only reads
+  rwe:
+    after: [cohort]
+    reason: the mart rows of the cohort are deleted and inserted again; the report rewrites its evidence
+
+# Per source: the commands of the nodes that apply. `when`: run only with that run parameter; `options`: arguments
+# added to the step's last command when the parameter is set; `requires_evidence`: evidence files that must say PASS.
+sources:
+  mimic_iv_demo:
+    landing:
+      runtime: host
+      run:
+        - {when: download, args: [scripts/fetch_sources.py, --source, mimic_iv_demo]}
+        - [scripts/validate_sources.py, --source, mimic_iv_demo]
+    bronze:
+      runtime: spark
+      run: [[python3.11, -m, omop_lakehouse.ingestion.bronze, --source, mimic_iv_demo]]
+      options: {force_bronze: [--force]}
+    silver:
+      runtime: spark
+      run: [[python3.11, -m, omop_lakehouse.silver.build, --source, mimic_iv_demo]]
+    vocab_snapshot:
+      runtime: spark
+      run: [[python3.11, -m, omop_lakehouse.silver.vocab_snapshot]]
+      options: {force_vocab: [--force]}
+    mapping_specs:
+      runtime: host
+      when: validate_specs
+      run: [[scripts/validate_mapping_specs.py, --source, mimic_iv_demo]]
+    cdm_tables:
+      runtime: host
+      run:
+        - [scripts/apply_cdm_ddl.py, --step, schemas]
+        - [scripts/apply_cdm_ddl.py, --step, tables, --schema, cdm_mimic]
+    cdm_build:
+      runtime: spark
+      run: [[python3.11, -m, omop_lakehouse.omop.build, --source, mimic_iv_demo]]
+    constraints:
+      runtime: host
+      run:
+        - [scripts/apply_cdm_ddl.py, --step, primary_keys, --schema, cdm_mimic]
+        - [scripts/apply_cdm_ddl.py, --step, indices, --schema, cdm_mimic]
+        - [scripts/apply_cdm_ddl.py, --step, foreign_keys, --schema, cdm_mimic]
+    reconcile:
+      runtime: spark
+      run: [[python3.11, -m, omop_lakehouse.quality.reconcile, --source, mimic_iv_demo]]
+    achilles:
+      runtime: hades
+      run: [[Rscript, ohdsi/achilles/run_achilles.R, --cdm, cdm_mimic, --results, results, --vocab, vocab]]
+    dqd:
+      runtime: hades
+      run: [[Rscript, ohdsi/dqd/run_dqd.R, --cdm, cdm_mimic, --results, results, --vocab, vocab]]
+    dqd_report:
+      runtime: spark
+      run: [[python3.11, -m, omop_lakehouse.quality.dqd_report, --cdm, cdm_mimic]]
+    services_up:
+      runtime: docker
+      run: [[compose, -f, docker/compose.yaml, --profile, atlas, up, -d, ohdsi-webapi, ohdsi-atlas]]
+    webapi_source:
+      runtime: host
+      run: [[scripts/setup_webapi.py, wait, counts, verify]]
+    cohort:
+      runtime: host
+      run: [[scripts/cohorts.py, upsert, generate, check]]
+    rwe:
+      runtime: host
+      run: [[scripts/rwe_t2dm.py, build, report]]
+
+  mimic_iv_fhir_demo:
+    landing:
+      runtime: host
+      run:
+        - {when: download, args: [scripts/fetch_sources.py, --source, mimic_iv_fhir_demo]}
+        - [scripts/validate_sources.py, --source, mimic_iv_fhir_demo]
+    bronze:
+      runtime: spark
+      run: [[python3.11, -m, omop_lakehouse.ingestion.bronze, --source, mimic_iv_fhir_demo]]
+      options: {force_bronze: [--force]}
+    silver:
+      runtime: spark
+      run: [[python3.11, -m, omop_lakehouse.silver.build, --source, mimic_iv_fhir_demo]]
+    vocab_snapshot:
+      runtime: spark
+      run: [[python3.11, -m, omop_lakehouse.silver.vocab_snapshot]]
+      options: {force_vocab: [--force]}
+    cdm_tables:
+      runtime: host
+      run:
+        - [scripts/apply_cdm_ddl.py, --step, schemas]
+        - [scripts/apply_cdm_ddl.py, --step, tables, --schema, cdm_mimic_fhir]
+    cdm_build:
+      runtime: spark
+      run: [[python3.11, -m, omop_lakehouse.omop.build, --source, mimic_iv_fhir_demo]]
+    constraints:
+      runtime: host
+      run:
+        - [scripts/apply_cdm_ddl.py, --step, primary_keys, --schema, cdm_mimic_fhir]
+        - [scripts/apply_cdm_ddl.py, --step, indices, --schema, cdm_mimic_fhir]
+        - [scripts/apply_cdm_ddl.py, --step, foreign_keys, --schema, cdm_mimic_fhir]
+    reconcile:                                  # cross-format: compares with the CSV-built cdm_mimic
+      runtime: spark
+      requires_evidence: [docs/evidence/omop_cdm_mimic.md]
+      run: [[python3.11, -m, omop_lakehouse.quality.cross_format]]
+
+  etl_cms_de0:                                  # OHDSI ETL-CMS DE_0 fixture: the golden test of the claims ETL
+    bronze:
+      runtime: spark
+      run: [[python3.11, -m, omop_lakehouse.ingestion.bronze, --source, etl_cms_de0]]
+      options: {force_bronze: [--force]}
+    silver:
+      runtime: spark
+      run: [[python3.11, -m, omop_lakehouse.silver.build, --source, etl_cms_de0]]
+    cdm_build:
+      runtime: spark
+      run: [[python3.11, -m, omop_lakehouse.omop.claims_build, --source, etl_cms_de0, --schema, cdm_synpuf_de0,
+             --skip-database]]
+    reconcile:                                  # golden test against ETL-CMS's expected output
+      runtime: spark
+      run: [[python3.11, -m, omop_lakehouse.quality.golden_cms, --schema, cdm_synpuf_de0]]
+
+  cms_desynpuf_sample1:
+    services_down:                              # memory for Sample 1: WebAPI and ATLAS stopped (not omop-postgres)
+      runtime: docker
+      run: [[compose, -f, docker/compose.yaml, --profile, atlas, stop, ohdsi-atlas, ohdsi-webapi]]
+    landing:
+      runtime: host
+      run:
+        - {when: download, args: [scripts/fetch_sources.py, --source, cms_desynpuf_sample1]}
+        - [scripts/validate_sources.py, --source, cms_desynpuf_sample1]
+    bronze:
+      runtime: spark_sample1
+      run: [[python3.11, -m, omop_lakehouse.ingestion.bronze, --source, cms_desynpuf_sample1]]
+      options: {force_bronze: [--force]}
+    silver:
+      runtime: spark_sample1
+      run: [[python3.11, -m, omop_lakehouse.silver.build, --source, cms_desynpuf_sample1]]
+    mapping_specs:
+      runtime: host
+      when: validate_specs
+      run: [[scripts/validate_mapping_specs.py, --source, cms_desynpuf_sample1]]
+    cdm_tables:
+      runtime: host
+      run:
+        - [scripts/apply_cdm_ddl.py, --step, schemas]
+        - [scripts/apply_cdm_ddl.py, --step, tables, --schema, cdm_synpuf]
+    cdm_build:                                  # the claims ETL must have passed its golden test first
+      runtime: spark_sample1
+      requires_evidence: [docs/evidence/golden_etl_cms_de0.md]
+      timeout_minutes: 180
+      run: [[python3.11, -m, omop_lakehouse.omop.claims_build, --source, cms_desynpuf_sample1]]
+    constraints:
+      runtime: host
+      run:
+        - [scripts/apply_cdm_ddl.py, --step, primary_keys, --schema, cdm_synpuf]
+        - [scripts/apply_cdm_ddl.py, --step, indices, --schema, cdm_synpuf]
+        - [scripts/apply_cdm_ddl.py, --step, foreign_keys, --schema, cdm_synpuf]
+    reconcile:
+      runtime: spark_sample1
+      timeout_minutes: 180
+      run: [[python3.11, -m, omop_lakehouse.quality.reconcile_cms, --source, cms_desynpuf_sample1]]
+    achilles:
+      runtime: hades
+      run: [[Rscript, ohdsi/achilles/run_achilles.R, --cdm, cdm_synpuf, --results, results_synpuf, --vocab, vocab]]
+    dqd:
+      runtime: hades
+      run: [[Rscript, ohdsi/dqd/run_dqd.R, --cdm, cdm_synpuf, --results, results_synpuf, --vocab, vocab]]
+    dqd_report:
+      runtime: spark
+      run: [[python3.11, -m, omop_lakehouse.quality.dqd_report, --cdm, cdm_synpuf]]
+    services_up:
+      runtime: docker
+      run: [[compose, -f, docker/compose.yaml, --profile, atlas, up, -d, ohdsi-webapi, ohdsi-atlas]]
+    webapi_source:
+      runtime: host
+      run: [[scripts/setup_webapi.py, --source, SYNPUF, wait, counts, verify]]
+    cohort:
+      runtime: host
+      run: [[scripts/cohorts.py, --source, SYNPUF, generate, check]]
+    rwe:
+      runtime: host
+      run: [[scripts/rwe_t2dm.py, --source, SYNPUF, build, report]]

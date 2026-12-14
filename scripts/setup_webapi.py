@@ -12,10 +12,15 @@ Steps, in order; each can be run again:
   results  WebAPI's results-schema DDL (GET /WebAPI/ddl/results), run as `ohdsi_webapi`: cohort, inclusion-rule,
            Heracles and concept-hierarchy tables in the results schema, next to the Achilles tables. The DDL only
            creates tables that do not exist; it truncates and refills only WebAPI's own lookup tables, and the role
-           does not own (so cannot drop) the Achilles and DQD tables.
+           does not own (so cannot drop) the Achilles and DQD tables. WebAPI 2.15's DDL creates its 14 indexes
+           without IF NOT EXISTS, so a second run failed on an existing index (found by the orchestrated run,
+           2026-12-14); the script adds IF NOT EXISTS to each CREATE INDEX before running the DDL.
   counts   ATLAS' record counts: `<results>.achilles_result_concept_count`, rebuilt from the Achilles results
            (GET /WebAPI/ddl/achilles), run as the database owner like Achilles. Run again after every Achilles run.
   source   Registers the source (CDM, Vocabulary, Results and Temp daimons), then asks WebAPI to reload its sources.
+           Once WebAPI has generated a cohort on the source, its row is referenced (webapi.generation_cache) and
+           this step stops with a foreign-key error, changing nothing: register each source once (found by the
+           orchestrated run, 2026-12-14).
   verify   Reads back through WebAPI (version, source, a concept, the Achilles dashboard, record counts compared with
            SQL) and ATLAS (page and its WebAPI URL), checks the role's privileges, and writes
            docs/evidence/webapi_atlas.md (MIMIC) or webapi_atlas_<source>.md. Exit 1 if a check fails.
@@ -166,6 +171,12 @@ def step_wait(key: str, minutes: int = 10) -> None:
     raise SystemExit(f"WebAPI did not answer within {minutes} minutes (docker logs ohdsi-webapi)")
 
 
+def idempotent_ddl(ddl: str) -> str:
+    """Add IF NOT EXISTS to every CREATE [UNIQUE] INDEX that lacks it, so the DDL can run again."""
+    return re.sub(r"\bCREATE\s+(UNIQUE\s+)?INDEX\s+(?!IF\s+NOT\s+EXISTS\b)",
+                  lambda m: f"CREATE {'UNIQUE ' if m.group(1) else ''}INDEX IF NOT EXISTS ", ddl, flags=re.I)
+
+
 def step_results(key: str) -> None:
     r = schemas(key)["results"]
     q = f"dialect=postgresql&schema={r}&vocabSchema=vocab&tempSchema=webapi_temp&initConceptHierarchy=true"
@@ -174,7 +185,7 @@ def step_results(key: str) -> None:
         raise SystemExit(f"results DDL not served (HTTP {status})")
     if re.search(rf"\bDROP\s+(TABLE|SCHEMA)\s+(IF\s+EXISTS\s+)?{r}\.(achilles|dqdashboard)", ddl, re.I):
         raise SystemExit("results DDL drops an Achilles or DQD table: refused")
-    run(_pg.run_sql(f"SET ROLE {ROLE};\n{ddl}\n"), "results DDL")
+    run(_pg.run_sql(f"SET ROLE {ROLE};\n{idempotent_ddl(ddl)}\n"), "results DDL")
     print(f"OK  results DDL in {r} run as {ROLE} ({ddl.upper().count('CREATE TABLE')} CREATE TABLE statements)")
 
 

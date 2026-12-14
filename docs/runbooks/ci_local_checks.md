@@ -19,8 +19,8 @@ settings (Windows PowerShell, repository root, Docker Desktop running).
 
 | Gate | Value | Basis |
 | --- | --- | --- |
-| Coverage, `src/omop_lakehouse` | at least 88% | measured 88.63% (2,923 of 3,298 statements), 2026-12-13 on commit `4e33673`, all 257 tests including PostgreSQL; floor = the measured value rounded down |
-| Coverage, `scripts/` | at least 22% | measured 22.34% (957 of 4,284 statements; 21 of 34 scripts have no test), same run |
+| Coverage, `src/omop_lakehouse` | at least 88% | measured 88.63% (2,923 of 3,298 statements), 2026-12-13 on commit `4e33673`, all 257 tests including PostgreSQL; floor = the measured value rounded down. With the orchestration package and its tests (ADR-010): 90.08% (3,458 of 3,839), 2026-12-14; the floor was not raised (a change of a gate is its own decision) |
+| Coverage, `scripts/` | at least 22% | measured 22.34% (957 of 4,284 statements; 21 of 34 scripts have no test), same run. 2026-12-14 with the TASK 03 changes: 22.38% (959 of 4,286) |
 | mypy baseline | 12 modules listed in `pyproject.toml` | 39 errors in these modules when mypy was added (23 are `DataFrame.first()` typed `Row \| None`); none is a known bug. `ignore_errors` suppresses their errors completely: they are not reported, and a new error in one of these modules goes undetected until the module leaves the list. Every other module, and every new one, must pass |
 | pip-audit ignore | `PYSEC-2026-3966` only | CVE-2026-32773, cross-site scripting in the Spark History Server, CVSS 6.1, fixed in pyspark 3.5.8. pyspark stays at 3.5.6 to match AWS Glue 5.1; the project never runs the History Server and sets `spark.ui.enabled=false` (`common/spark.py`). Review when the Glue runtime changes |
 
@@ -88,8 +88,9 @@ about 15 minutes):
 docker compose -f docker/compose.yaml --profile spark run --rm -e OMOP_TEST_PG=1 -e POSTGRES_DB=omop_test spark sh -c "python3.11 -m pytest -q tests/unit --cov --cov-report= && python3.11 -m coverage report --include='src/omop_lakehouse/*' --precision=2 --fail-under=88 && python3.11 -m coverage report --include='scripts/*' --precision=2 --fail-under=22 --format=total"
 ```
 
-Expected: 257 passed, 0 skipped, and both gates pass. The image includes duckdb (pinned as in `requirements.txt`) so
-that the two `validate_sources` tests run as in CI; without them the scripts coverage falls to about 20.4%, below
+Expected: 287 passed, 0 skipped, and both gates pass. The image includes duckdb and dagster (pinned as in
+`requirements.txt`; rebuild the image after a change of `docker/spark/requirements-spark.txt`) so that the two
+`validate_sources` tests and the orchestration tests run as in CI; without them the scripts coverage falls to about 20.4%, below
 its floor. Without `OMOP_TEST_PG=1` the two `postgres` tests are skipped locally (and the package coverage is lower
 than the gate, because the database code paths do not run).
 

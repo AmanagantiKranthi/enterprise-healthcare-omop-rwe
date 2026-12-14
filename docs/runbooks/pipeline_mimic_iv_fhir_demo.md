@@ -6,6 +6,19 @@ Decisions: ADR-009. Every step can be run again: an unchanged input gives the sa
 
 `spark` = `docker compose -f docker/compose.yaml --profile spark run --rm spark`.
 
+## Orchestrated run (ADR-010)
+
+Steps 1–7 are nodes of the orchestrator's DAG (`docs/runbooks/orchestration.md`):
+
+```powershell
+.\.venv\Scripts\python.exe -m omop_lakehouse.orchestration run --source mimic_iv_fhir_demo
+```
+
+Step 1, the download, runs only with `--download`. The vocabulary snapshot of the MIMIC pipeline (its step 3) runs
+before step 5; it is skipped when the same release is already there. Step 7 waits for
+`docs/evidence/omop_cdm_mimic.md` with status PASS. The table stays the reference for each step and for running one
+by hand.
+
 ## Prerequisites
 
 | Prerequisite | Command or runbook | Check |

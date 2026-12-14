@@ -92,3 +92,20 @@ def test_source_argument(setup):
         setup.source_arg(["--source", "NOPE", "verify"])
     with pytest.raises(SystemExit):
         setup.schemas("NOPE")
+
+
+def test_results_ddl_indexes_become_idempotent(setup):
+    """WebAPI 2.15 creates its indexes without IF NOT EXISTS (lines as served on the project machine)."""
+    ddl = ("CREATE TABLE IF NOT EXISTS results.heracles_results_dist (cohort_definition_id int);\n"
+           "CREATE INDEX HRD_IDX_COHORT_DEF_ID ON results.HERACLES_RESULTS_DIST (cohort_definition_id);\n"
+           "CREATE INDEX HR_IDX_COHORT_ANALYSIS_CONCEPT ON results.HERACLES_RESULTS (cohort_definition_id, analysis_id)"
+           " WHERE stratum_2 <> '';\n"
+           "create unique index ux_a ON results.a (x);\n"
+           "CREATE INDEX IF NOT EXISTS done ON results.b (y);\n")
+    out = setup.idempotent_ddl(ddl)
+    assert "CREATE INDEX IF NOT EXISTS HRD_IDX_COHORT_DEF_ID ON results.HERACLES_RESULTS_DIST" in out
+    assert "CREATE INDEX IF NOT EXISTS HR_IDX_COHORT_ANALYSIS_CONCEPT ON" in out
+    assert "CREATE UNIQUE INDEX IF NOT EXISTS ux_a ON results.a (x)" in out
+    assert out.count("IF NOT EXISTS done") == 1 and "IF NOT EXISTS IF NOT EXISTS" not in out
+    assert out.count("CREATE TABLE IF NOT EXISTS") == 1
+    assert setup.idempotent_ddl(out) == out

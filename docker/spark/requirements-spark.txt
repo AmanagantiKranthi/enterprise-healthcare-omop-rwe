@@ -10,3 +10,6 @@ types-PyYAML==6.0.12.20261206
 # Two validate_sources tests open DuckDB (scripts/validate_sources.py); the same pin as requirements.txt, so the
 # local test run and its coverage equal CI.
 duckdb==1.1.3
+# Orchestration tests and type checking (src/omop_lakehouse/orchestration); the orchestrator itself runs on the
+# host. Same pin as requirements.txt.
+dagster==1.13.33

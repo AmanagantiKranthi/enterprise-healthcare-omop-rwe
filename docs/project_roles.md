@@ -48,7 +48,7 @@ commits and the reports.
 
 ## Where the roles appear in other files
 
-- **ADRs**: ADR-001 to ADR-004 name the project owner as decider. ADR-005 to ADR-009 have a `Decided by` line and
+- **ADRs**: ADR-001 to ADR-004 name the project owner as decider. ADR-005 to ADR-010 have a `Decided by` line and
   an `Author and implementer` line.
 - **Mapping specs** (`config/mappings/<source>/<table>.yaml`): `review.reviewed_by` is `project owner` or
   `Claude (AI assistant)`; a spec reviewed by Claude also has `review.approved_by`, which names the owner's blanket

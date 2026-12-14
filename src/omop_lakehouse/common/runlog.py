@@ -1,7 +1,9 @@
 """Run context: run id, JSON-lines logging and a run manifest (lineage of one pipeline run).
 
 Every pipeline run gets a run id (`<UTC timestamp>-<8 hex>`). Log records are JSON lines carrying the run id, and
-the manifest records, per step: start, end, status, inputs (path, SHA-256 or row count), outputs and metrics.
+the manifest records, per step: start, end, status, inputs (path, SHA-256 or row count), outputs and metrics. When
+the orchestrator starts the step (ADR-010), OMOP_PIPELINE_RUN_ID, the id shared by every step of one orchestrated
+pipeline run, is recorded too (`pipeline_run_id` in the manifest and in every log record).
 Manifests and logs go to data/_runs/ (git-ignored, they can hold file paths of local data); committed evidence is
 written separately by each job and holds counts only.
 """
@@ -67,14 +69,22 @@ def code_sha256(root: Path | None = None) -> str:
     return digest.hexdigest()
 
 
+def pipeline_run_id() -> str | None:
+    """The orchestrated pipeline run this step belongs to (set by the orchestrator), or None."""
+    return os.environ.get("OMOP_PIPELINE_RUN_ID") or None
+
+
 class JsonFormatter(logging.Formatter):
-    def __init__(self, run_id: str):
+    def __init__(self, run_id: str, pipeline_run: str | None = None):
         super().__init__()
         self.run_id = run_id
+        self.pipeline_run = pipeline_run
 
     def format(self, record: logging.LogRecord) -> str:
         entry = {"ts": datetime.fromtimestamp(record.created, UTC).isoformat(timespec="milliseconds"),
                  "level": record.levelname, "logger": record.name, "run_id": self.run_id, "msg": record.getMessage()}
+        if self.pipeline_run:
+            entry["pipeline_run_id"] = self.pipeline_run
         entry.update(getattr(record, "fields", {}))
         if record.exc_info:
             entry["exception"] = self.formatException(record.exc_info)
@@ -85,6 +95,7 @@ class JsonFormatter(logging.Formatter):
 class RunContext:
     pipeline: str
     run_id: str = field(default_factory=new_run_id)
+    pipeline_run_id: str | None = field(default_factory=pipeline_run_id)
     started_at: str = field(default_factory=utc_now)
     git_commit: str | None = field(default_factory=git_commit)
     code_sha256: str = field(default_factory=code_sha256)
@@ -98,7 +109,7 @@ class RunContext:
         self.logger = logging.getLogger(f"omop_lakehouse.{self.pipeline}.{self.run_id}")
         self.logger.setLevel(logging.INFO)
         self.logger.propagate = False
-        formatter = JsonFormatter(self.run_id)
+        formatter = JsonFormatter(self.run_id, self.pipeline_run_id)
         console = logging.StreamHandler(sys.stdout)
         console.setLevel(logging.WARNING)          # the console shows problems; the file keeps every record
         logfile = logging.FileHandler(self.log_dir / f"{self.run_id}.log", encoding="utf-8")
@@ -132,7 +143,8 @@ class RunContext:
                 self.log("step succeeded", step=name, seconds=record["seconds"], metrics=record["metrics"])
 
     def manifest(self) -> dict[str, Any]:
-        return {"pipeline": self.pipeline, "run_id": self.run_id, "status": self.status,
+        return {"pipeline": self.pipeline, "run_id": self.run_id, "pipeline_run_id": self.pipeline_run_id,
+                "status": self.status,
                 "started_at": self.started_at, "ended_at": utc_now(), "git_commit": self.git_commit,
                 "code_sha256": self.code_sha256, "steps": self.steps}
 
