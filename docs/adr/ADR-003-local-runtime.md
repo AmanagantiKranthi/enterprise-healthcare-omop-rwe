@@ -28,7 +28,7 @@ Options considered: (1) slim project Docker image, (2) official AWS Glue 5.0 ima
 ## Evidence
 
 - Smoke test `scripts/spark_smoke_test.py` passed 5/5 checks on Python 3.11 + Spark 3.5.6 +
-  Java 17.0.13 in the Claude cloud workspace (2026-12-02), before the image was built locally.
+  Java 17.0.13 in a cloud workspace (2026-12-02), before the image was built locally.
 - Local container `omop-spark:3.5.6-py3.11` on the project machine (2026-12-02): smoke test
   PASS 5/5 — Python 3.11, Spark 3.5.6, Java 17.0.21.1, Parquet round-trip on the Windows bind mount,
   and `patients.csv.gz` read with 100 rows / 100 distinct `subject_id`.
