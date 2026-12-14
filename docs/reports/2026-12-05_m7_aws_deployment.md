@@ -3,7 +3,7 @@
 | Item | Value |
 | --- | --- |
 | Period | 2026-12-05 to 2026-12-13, Phase D (Milestone 7; called Week 7 in older documents) |
-| Roles | Claude (AI assistant) wrote the Terraform, code and documents and made the ADR-008 decisions under the project owner's blanket approval of 2026-12-05; every apply followed a Terraform plan and a cost estimate that Claude checked; no item-by-item owner review is recorded. The owner holds the AWS account and handled every sign-in, MFA device and credential. See `docs/project_roles.md` |
+| Roles | See `docs/project_roles.md` |
 | Repository | `enterprise-healthcare-omop-rwe`, branch `main` |
 | Commits | `cbcffa2` (Task 2); `aa1b717` (prices); `a70b579`, `7370976`, `86e3d75`, `c5ce2c2`, `4090824`, `ef6e06d` (Task 3); `15da5a6` (Task 4); `bebd92c`, `aceb3b3`, `aaf6147`, `87cdacd` (Task 5), plus the commit that adds this report |
 | Status | Tasks 1–5 complete. Deployed on AWS in `ap-south-1` with Terraform: 69 resources (foundation 48, Glue 4, Redshift 6, alerts 11). The local platform stays the reference; AWS runs the same code. |
