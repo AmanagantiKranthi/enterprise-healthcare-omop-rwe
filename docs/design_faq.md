@@ -8,9 +8,7 @@ Every number here is in a committed evidence file under `docs/evidence/`; the ev
 
 - A **portfolio project** on open (MIMIC-IV Demo, ODbL), synthetic (CMS DE-SynPUF, Synthea) and reference (Eunomia)
   data. It is not production work and handled no PHI.
-- Built with an AI assistant: Claude wrote most of the code, configuration and documentation and proposed most design
-  decisions; the project owner set the scope, approved plans and handled the accounts. Who decided, wrote and reviewed
-  what, milestone by milestone, is recorded in `docs/project_roles.md`.
+- Roles: who decided, wrote and reviewed what, milestone by milestone, is recorded in `docs/project_roles.md`.
 - The README evidence table separates what was **implemented, tested, run locally and deployed on AWS**, column by
   column. The AWS stack runs in a personal account and is removed at the end of the project
   (`docs/runbooks/aws_teardown.md`); the evidence stays.
