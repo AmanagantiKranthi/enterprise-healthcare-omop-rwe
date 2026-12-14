@@ -3,7 +3,7 @@
 | Item | Value |
 | --- | --- |
 | Period | 2026-12-03 (plan approved 09:51 IST; last task commit 14:53 IST; Milestone 3, called Week 3 in older documents) |
-| Roles | Claude (AI assistant) wrote the code and documents; the project owner approved the plan and the OBSERVATION_PERIOD and CDM_SOURCE spec decisions (commit `5df1f78`). See `docs/project_roles.md` |
+| Roles | See `docs/project_roles.md` |
 | Repository | `enterprise-healthcare-omop-rwe`, branch `main` |
 | Commits | `2c99925` … `af9580d`, plus the Task 7 commit that adds this report (see `git log`) |
 | Status | Tasks 1–7 complete; everything below ran on the local Docker stack (Spark container, PostgreSQL 16, `omop-hades`). Nothing is deployed on AWS. |
