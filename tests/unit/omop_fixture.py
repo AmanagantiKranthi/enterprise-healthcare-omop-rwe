@@ -139,6 +139,24 @@ def silver_frames(spark) -> dict:
 VOCAB_TABLES = ("concept_source", "maps_to", "concept_unit", "stcm", "stcm_target", "drug_ingredient")
 
 
+def write_snapshot(root: Path, source: str, snapshot_id: str = "SNAP1") -> None:
+    """A committed Silver snapshot naming every Silver table of the source as published (its `_lineage.json`), the
+    way a passing Silver run leaves it (common/snapshot.py)."""
+    silver_dir = root / "data" / "silver" / source
+    tables = {}
+    for lineage in sorted(silver_dir.glob("*/_lineage.json")):
+        info = json.loads(lineage.read_text())
+        tables[lineage.parent.name] = {"format": "parquet", "version": info["silver_run_id"],
+                                       "fingerprint": info["fingerprint"], "rows": info["silver_rows"],
+                                       "quarantine_rows": 0, "bronze": ["B1"], "validated_against": {},
+                                       "built_by": info["silver_run_id"]}
+    snapshots = silver_dir / "_snapshots"
+    snapshots.mkdir(parents=True, exist_ok=True)
+    (snapshots / f"{snapshot_id}.json").write_text(json.dumps(
+        {"snapshot_id": snapshot_id, "source": source, "created_at": "2026-12-14T00:00:00+00:00", "tables": tables}))
+    (snapshots / "_current.json").write_text(json.dumps({"snapshot_id": snapshot_id}))
+
+
 def write_silver(spark, root: Path, silver: dict, **replace) -> None:
     """Silver tables (with _lineage.json) and the vocabulary snapshot; `replace` swaps in a changed table."""
     for table in SILVER_TABLES:
@@ -147,6 +165,7 @@ def write_silver(spark, root: Path, silver: dict, **replace) -> None:
         df.coalesce(1).write.parquet(str(path))
         (path / "_lineage.json").write_text(json.dumps(
             {"silver_run_id": "S1", "silver_rows": df.count(), "fingerprint": f"fp-{table}"}))
+    write_snapshot(root, "mimic_iv_demo")
     vocab = root / "data" / "silver" / "vocab"
     for table in VOCAB_TABLES:
         silver[table].coalesce(1).write.parquet(str(vocab / table))

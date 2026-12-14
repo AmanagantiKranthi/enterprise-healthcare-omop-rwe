@@ -11,6 +11,7 @@ import pytest
 import yaml
 from pyspark.sql import functions as F
 
+from omop_lakehouse.common import snapshot
 from omop_lakehouse.common.runlog import RunContext
 from omop_lakehouse.silver import build
 
@@ -121,8 +122,9 @@ def test_rerun_gives_the_same_content(spark, repo):
     lineage = json.loads((repo / "data" / "silver" / "demo" / "patients" / "_lineage.json").read_text())
     assert lineage["silver_run_id"] == ctx2.run_id != ctx1.run_id
     assert (lineage["bronze_run_id"], lineage["silver_rows"], lineage["quarantine_rows"]) == ("B1", 2, 7)
-    for layer in ("silver", "quarantine"):
-        assert sorted(p.name for p in (repo / "data" / layer / "demo").iterdir()) == ["admissions", "patients"]
+    assert sorted(p.name for p in (repo / "data" / "silver" / "demo").iterdir()) == [
+        "_snapshots", "admissions", "patients"]
+    assert sorted(p.name for p in (repo / "data" / "quarantine" / "demo").iterdir()) == ["admissions", "patients"]
 
 
 def test_latest_bronze_batch_is_used(spark, repo):
@@ -152,9 +154,62 @@ def test_quarantine_rate_gate_blocks_publishing(spark, repo):
 
 
 def test_selected_table_reads_its_parent_from_silver(spark, repo):
-    run(spark, repo)
-    results, _ = run(spark, repo, tables=["admissions"])
+    _, first = run(spark, repo)
+    results, second = run(spark, repo, tables=["admissions"])
     assert list(results) == ["admissions"] and results["admissions"]["silver_rows"] == 2
+    current = snapshot.current("demo")
+    assert current["snapshot_id"] == second.run_id and current["parent_snapshot_id"] == first.run_id
+    assert current["tables"]["patients"]["version"] == first.run_id          # carried over
+    assert current["tables"]["admissions"]["version"] == second.run_id
+    assert current["tables"]["admissions"]["validated_against"] == {"patients": first.run_id}
+    assert build.snapshot_outcome(second)["carried_over"] == ["patients"]
+
+
+def test_a_passing_run_commits_one_snapshot_naming_every_table(spark, repo):
+    results, ctx = run(spark, repo)
+    current = snapshot.current("demo")
+    assert current["snapshot_id"] == ctx.run_id and current["parent_snapshot_id"] is None
+    for table in ("patients", "admissions"):
+        entry = current["tables"][table]
+        lineage = json.loads((repo / "data" / "silver" / "demo" / table / "_lineage.json").read_text())
+        assert (entry["version"], entry["fingerprint"], entry["rows"], entry["bronze"]) == (
+            lineage["silver_run_id"], results[table]["fingerprint"], results[table]["silver_rows"], ["B1"])
+    assert current["tables"]["admissions"]["validated_against"] == {"patients": ctx.run_id}
+    assert current["tables"]["patients"]["validated_against"] == {}
+
+
+def test_a_failing_table_holds_the_others_and_keeps_the_snapshot(spark, repo):
+    """M2: a run in which one table fails publishes none, so Silver never mixes two runs."""
+    _, first = run(spark, repo)
+    add_batch(spark, repo, "patients", [("1", "F", None), ("2", "M", None), ("3", "F", None)], "B2")
+    add_batch(spark, repo, "admissions", [("1", "10", "2150-01-01 10:00:00", None, "x")], "B2",
+              columns=[*COLUMNS["admissions"], "extra"])
+    results, second = run(spark, repo)
+    assert results["admissions"]["status"] == "FAIL"
+    assert results["patients"]["status"] == "HELD" and "not published" in results["patients"]["note"]
+    lineage = json.loads((repo / "data" / "silver" / "demo" / "patients" / "_lineage.json").read_text())
+    assert lineage["silver_run_id"] == first.run_id and silver(spark, repo, "patients").count() == 2
+    assert snapshot.current("demo")["snapshot_id"] == first.run_id
+    assert build.snapshot_outcome(second) == {"committed": False, "problems": ["failed tables: ['admissions']"]}
+    assert not (repo / "data" / "silver" / "demo" / "_staging").exists()
+
+
+def test_a_parent_rebuilt_without_its_children_is_not_published(spark, repo):
+    _, first = run(spark, repo)
+    results, second = run(spark, repo, tables=["patients"])
+    assert results["patients"]["status"] == "HELD"
+    outcome = build.snapshot_outcome(second)
+    assert outcome["committed"] is False
+    assert outcome["problems"] == [f"admissions was checked against patients {first.run_id}, the snapshot has "
+                                   f"patients {second.run_id} (rebuild admissions)"]
+    assert snapshot.current("demo")["snapshot_id"] == first.run_id
+
+
+def test_a_partial_run_needs_a_snapshot_to_carry_over(spark, repo):
+    results, ctx = run(spark, repo, tables=["patients"])
+    assert results["patients"]["status"] == "HELD"
+    assert build.snapshot_outcome(ctx)["problems"] == ["tables missing from the snapshot: ['admissions']"]
+    assert snapshot.current("demo") is None and not (repo / "data" / "silver" / "demo" / "patients").exists()
 
 
 @pytest.mark.parametrize(("change", "message"), [
@@ -175,4 +230,5 @@ def test_evidence_has_counts_not_values(spark, repo):
     path = build.write_evidence("demo", build.load_config("demo"), ctx, list(results.values()))
     text = path.read_text(encoding="utf-8")
     assert "**PASS**" in text and "| patients |" in text and "| admissions | `ADM-W1` | warn |" in text
+    assert f"| Snapshot | `{ctx.run_id}` committed" in text
     assert "2150-02-30" not in text and "2150-01-01" not in text

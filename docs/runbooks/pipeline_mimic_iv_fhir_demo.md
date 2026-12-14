@@ -58,6 +58,8 @@ Step 7 reads the published Parquet of both CDMs, not PostgreSQL (about 30 second
 
 | Symptom | Cause | Fix |
 | --- | --- | --- |
+| CDM build FAIL: `no Silver snapshot` or `the published table is run …, the snapshot names run …` | Silver of this source last ran before Silver snapshots existed (2026-12-14), or a Silver run stopped between publishing its tables and committing the snapshot | run Silver again for every table of the source; `--allow-snapshot-mismatch` builds anyway and the evidence says so |
+| Silver: tables `HELD` | another table of the run failed, or a parent was rebuilt without its children (`--tables`); nothing was published and the previous snapshot stays current | fix the failed table, or include the children named in the evidence, and run again |
 | `docker` reports it cannot connect to the engine | Docker Desktop is not running | see the prerequisites |
 | Step 3 skips every file | the files are already in the Bronze ledger (same SHA-256) | expected; `--force` ingests again (a new batch) |
 | Silver quarantines rows with `unresolved_ref` | a resource points to a Patient, Encounter or Medication that is not in the release | read `data/quarantine/mimic_iv_fhir_demo/<table>/_reasons`; never relax the reference check |

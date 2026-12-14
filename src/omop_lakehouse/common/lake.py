@@ -105,6 +105,19 @@ def write_text(location: str, text: str) -> None:
     s3_client().put_object(Bucket=name, Key=key, Body=text.encode("utf-8"))
 
 
+def replace_text(location: str, text: str) -> None:
+    """Write a small file so that a reader sees the old or the new content, never a partial one: locally a temporary
+    file renamed over the target (os.replace), on S3 one PUT (a single object is replaced atomically)."""
+    if location.startswith("s3://"):
+        write_text(location, text)
+        return
+    target = Path(location)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    tmp = target.with_name(f".{target.name}.tmp-{os.getpid()}")
+    tmp.write_text(text, encoding="utf-8")
+    os.replace(tmp, target)
+
+
 def delete_prefix(location: str) -> int:
     """Delete every object under an s3:// prefix; returns the number deleted."""
     name, key = split(location.rstrip("/") + "/")

@@ -2,6 +2,8 @@
 #
 # Input: the latest batch of each table in data/bronze/<source>/_ledger.jsonl (MIMIC-IV is delivered as full
 # files, so the latest batch is the complete current snapshot). Silver is rebuilt from it on every run.
+# A run publishes its tables only if every one passed, all together, and then commits one Silver snapshot
+# (data/silver/<source>/_snapshots/, common/snapshot.py) that the CDM builds read (audit M2).
 #
 # Per table:
 # - columns: the schema contract. Every Bronze data column must be declared and every declared column must exist;

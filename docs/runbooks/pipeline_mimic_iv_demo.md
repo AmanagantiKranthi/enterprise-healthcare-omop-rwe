@@ -43,7 +43,7 @@ each step and for running one by hand.
 | ---: | --- | --- | --- | --- |
 | 0 | Unit tests | `spark python3.11 -m pytest -q` | console | all pass (1 PostgreSQL test is skipped unless `OMOP_TEST_PG=1`) |
 | 1 | Bronze | `spark python3.11 -m omop_lakehouse.ingestion.bronze --source mimic_iv_demo` | `bronze_mimic_iv_demo.md` | rows = Week 1 counts, SHA-256 = download manifest; a file already in the ledger is skipped |
-| 2 | Silver | `spark python3.11 -m omop_lakehouse.silver.build --source mimic_iv_demo` | `silver_mimic_iv_demo.md` | silver + quarantine = bronze per table, quarantine rate ≤ 1% |
+| 2 | Silver | `spark python3.11 -m omop_lakehouse.silver.build --source mimic_iv_demo` | `silver_mimic_iv_demo.md` | silver + quarantine = bronze per table, quarantine rate ≤ 1%; all tables pass, then they are published together and one Silver snapshot is committed (`data/silver/<source>/_snapshots/`), which the CDM build reads |
 | 3 | Vocabulary snapshot | `spark python3.11 -m omop_lakehouse.silver.vocab_snapshot` | `vocab_snapshot.md` | Parquet rows = PostgreSQL rows; skipped when the release, the configuration and the custom map are unchanged (`--force` writes again) |
 | 3a | Mapping specs (when a spec changes) | `.\.venv\Scripts\python.exe scripts\validate_mapping_specs.py --source mimic_iv_demo` | `mapping_specs_mimic_iv_demo.md` | gates 1–4 PASS for every spec |
 | 4 | OMOP build and load | `spark python3.11 -m omop_lakehouse.omop.build --source mimic_iv_demo` | `omop_cdm_mimic.md` | every gate 0 (Week 4: 12 tables, event routing by domain, eras); PostgreSQL rows = Parquet rows |
@@ -73,6 +73,8 @@ so run them after step 4 (and step 5 on a first load).
 | Symptom | Cause | Fix |
 | --- | --- | --- |
 | A step says "not found (run … first)" | an earlier step was skipped | run the steps in order |
+| CDM build FAIL: `no Silver snapshot` or `the published table is run …, the snapshot names run …` | Silver of this source last ran before Silver snapshots existed (2026-12-14), or a Silver run stopped between publishing its tables and committing the snapshot | run Silver again for every table of the source; `--allow-snapshot-mismatch` builds anyway and the evidence says so |
+| Silver: tables `HELD` | another table of the run failed, or a parent was rebuilt without its children (`--tables`); nothing was published and the previous snapshot stays current | fix the failed table, or include the children named in the evidence, and run again |
 | Silver FAIL: quarantine rate above 1% | source rows break the schema contract or a rule | read the reasons in `data/quarantine/…/_reasons`; fix the rule or the source, never the gate |
 | OMOP build FAIL on a gate | the output would break the CDM contract; nothing was published | the evidence file names the gate and the table |
 | `TRUNCATE` refused during a reload | foreign keys are in place | the build truncates every `cdm_mimic` table in one statement; do not truncate tables by hand |

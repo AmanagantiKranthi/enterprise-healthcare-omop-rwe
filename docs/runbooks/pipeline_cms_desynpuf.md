@@ -93,6 +93,8 @@ is skipped (ledger).
 
 | Symptom | Cause | Fix |
 | --- | --- | --- |
+| CDM build FAIL: `no Silver snapshot` or `the published table is run …, the snapshot names run …` | Silver of this source last ran before Silver snapshots existed (2026-12-14), or a Silver run stopped between publishing its tables and committing the snapshot | run Silver again for every table of the source; `--allow-snapshot-mismatch` builds anyway and the evidence says so |
+| Silver: tables `HELD` | another table of the run failed, or a parent was rebuilt without its children (`--tables`); nothing was published and the previous snapshot stays current | fix the failed table, or include the children named in the evidence, and run again |
 | Bronze `expected exactly one CSV` | the zip holds more than one data file | check the download against the manifest; a different zip is a different source |
 | Bronze `SHA-256 check: MISMATCH` | landing file changed since Week 1 | download again (`fetch_sources.py`); never edit landing files |
 | Silver FAIL with `ConnectionRefusedError` on a carrier table and on every table after it | the Spark JVM was killed (heap + off-heap above the container's 6g, or the Docker VM out of memory) | the `sample1` settings above, WebAPI and ATLAS stopped; Silver re-reads Bronze, so just run step 4 again |

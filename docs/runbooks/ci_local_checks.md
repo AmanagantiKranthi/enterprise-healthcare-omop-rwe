@@ -88,7 +88,7 @@ about 15 minutes):
 docker compose -f docker/compose.yaml --profile spark run --rm -e OMOP_TEST_PG=1 -e POSTGRES_DB=omop_test spark sh -c "python3.11 -m pytest -q tests/unit --cov --cov-report= && python3.11 -m coverage report --include='src/omop_lakehouse/*' --precision=2 --fail-under=88 && python3.11 -m coverage report --include='scripts/*' --precision=2 --fail-under=22 --format=total"
 ```
 
-Expected: 287 passed, 0 skipped, and both gates pass. The image includes duckdb and dagster (pinned as in
+Expected: 298 passed, 0 skipped, and both gates pass. The image includes duckdb and dagster (pinned as in
 `requirements.txt`; rebuild the image after a change of `docker/spark/requirements-spark.txt`) so that the two
 `validate_sources` tests and the orchestration tests run as in CI; without them the scripts coverage falls to about 20.4%, below
 its floor. Without `OMOP_TEST_PG=1` the two `postgres` tests are skipped locally (and the package coverage is lower
