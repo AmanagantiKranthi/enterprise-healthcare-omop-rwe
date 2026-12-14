@@ -3,7 +3,7 @@
 | Item | Value |
 | --- | --- |
 | Period | 2026-12-02 to 2026-12-03 (Milestone 2; called Week 2 in older documents) |
-| Roles | Claude (AI assistant) wrote most of the code and documents; the project owner reviewed the PERSON, VISIT_OCCURRENCE and CONDITION_OCCURRENCE specs (8 decisions, commit `de30144`). See `docs/project_roles.md` |
+| Roles | See `docs/project_roles.md` |
 | Repository | `enterprise-healthcare-omop-rwe`, branch `main` |
 | Commits | `cb1b601` … `de30144`, plus the Task 6 commit that adds this report (see `git log`) |
 | Status | Tasks 1–6 complete; everything below ran on the local Docker stack. Nothing is deployed on AWS. |
