@@ -49,8 +49,7 @@ commits and the reports.
 ## Where the roles appear in other files
 
 - **ADRs**: ADR-001 to ADR-004 name the project owner as decider. ADR-005 to ADR-011 have a `Roles` line that
-  points to this file; ADR-009 (FH-D1), ADR-010 and ADR-011 also say who decided (ADR-011: to be confirmed by
-  the project owner).
+  points to this file; ADR-009 (FH-D1), ADR-010 and ADR-011 also say who decided.
 - **Mapping specs** (`config/mappings/<source>/<table>.yaml`): `review.reviewed_by` is `project owner` or
   `Claude (AI assistant)`; a spec reviewed by Claude also has `review.approved_by`, which names the owner's blanket
   approval. `tests/unit/test_specs.py` checks that every spec carries these fields.
