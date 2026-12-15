@@ -1,0 +1,736 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Enterprise Healthcare Lakehouse: OMOP CDM 5.4 and RWE</title>
+<meta name="description" content="Overview of the Enterprise Healthcare Lakehouse: Bronze, Silver, OMOP CDM 5.4, quality gate and Gold RWE, locally and on AWS, with the evidence for each part.">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/public-sans@5/400.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/public-sans@5/600.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/public-sans@5/800.css">
+<style>
+  :root {
+    color-scheme: light;
+    --navy: #0f2742;
+    --page: #f3f6fa;
+    --panel: #ffffff;
+    --ink: #13202e;
+    --muted: #586678;
+    --rule: #dbe2ea;
+    /* pipeline layers */
+    --l-source: #5b6b8c;
+    --l-bronze: #b0683a;
+    --l-silver: #7d8c99;
+    --l-cdm: #257de0;
+    --l-quality: #00a383;
+    --l-gold: #d09a1a;
+    --l-aws: #6a4ce2;
+    /* chart series (validated default slots 1-2) */
+    --series-1: #257de0;
+    --series-2: #f47230;
+    /* status: color + icon + label, never color alone */
+    --good: #0aac23;
+    --good-text: #006c10;
+    --warning: #fbb315;
+    --warning-text: #8a5a00;
+    --none: #a3afbb;
+    --sans: "Public Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; scroll-padding-top: 64px; }
+  body { margin: 0; background: var(--page); color: var(--ink); font: 400 15.5px/1.55 var(--sans); }
+  a { color: #1f68bd; text-underline-offset: 2px; }
+  a:hover { color: var(--navy); }
+  :focus-visible { outline: 3px solid var(--warning); outline-offset: 2px; }
+  .wrap { max-width: 1220px; margin: 0 auto; padding: 0 28px; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  code { font-size: .88em; background: #eaf0f6; padding: 1px 5px; border-radius: 3px; }
+  h2 { font: 800 1.6rem/1.2 var(--sans); letter-spacing: -0.01em; margin: 0 0 6px; }
+  h3 { font: 600 1.05rem/1.3 var(--sans); margin: 0; }
+  .lead { color: var(--muted); margin: 0 0 22px; max-width: 78ch; }
+
+  /* top bar */
+  .bar { position: sticky; top: 0; z-index: 20; background: var(--navy); color: #fff; border-bottom: 1px solid #ffffff1f; }
+  .bar .wrap { display: flex; align-items: center; gap: 22px; height: 56px; }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 800; white-space: nowrap; }
+  .brand svg { flex: none; }
+  .bar nav { display: flex; gap: 4px; margin-left: auto; overflow-x: auto; }
+  .bar nav a { color: #d6e2f0; text-decoration: none; font-size: .9rem; padding: 6px 10px; border-radius: 6px; white-space: nowrap; }
+  .bar nav a:hover { background: #ffffff1a; color: #fff; }
+
+  /* hero */
+  .hero { background: var(--navy); color: #fff; padding: 46px 0 40px; position: relative; overflow: hidden; }
+  .hero::after {
+    content: ""; position: absolute; inset: auto 0 0 0; height: 6px;
+    background: linear-gradient(90deg, var(--l-source) 0 16.6%, var(--l-bronze) 0 33.3%, var(--l-silver) 0 50%,
+      var(--l-cdm) 0 66.6%, var(--l-quality) 0 83.3%, var(--l-gold) 0);
+  }
+  .hero h1 { font: 800 clamp(2rem, 4.6vw, 3.1rem)/1.08 var(--sans); letter-spacing: -0.02em; margin: 0 0 12px; max-width: 24ch; }
+  .hero .sub { color: #c9d7e8; font-size: 1.1rem; max-width: 70ch; margin: 0 0 20px; }
+  .hero code { background: #ffffff1f; color: #fff; }
+  .pills { display: flex; flex-wrap: wrap; gap: 10px; margin: 0 0 30px; padding: 0; list-style: none; }
+  .pills li { display: inline-flex; align-items: center; gap: 8px; background: #ffffff14; border: 1px solid #ffffff2b;
+    padding: 6px 12px; border-radius: 999px; font-size: .9rem; }
+  .pills a { color: #fff; }
+  .kpis { display: grid; grid-template-columns: repeat(6, 1fr); gap: 14px; }
+  .kpi { background: #ffffff0f; border: 1px solid #ffffff24; border-radius: 10px; padding: 14px 16px 16px 20px; position: relative; overflow: hidden; }
+  .kpi::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 5px; background: var(--c); }
+  .kpi .n { font: 800 1.85rem/1.1 var(--sans); letter-spacing: -0.02em; display: block; font-variant-numeric: tabular-nums; }
+  .kpi .t { color: #c9d7e8; font-size: .86rem; display: block; margin-top: 4px; }
+
+  section { padding: 46px 0 10px; }
+  .panel { background: var(--panel); border: 1px solid var(--rule); border-radius: 12px; box-shadow: 0 1px 2px #13202e0d; }
+
+  /* architecture */
+  .arch { padding: 18px 18px 10px; overflow-x: auto; }
+  .arch svg { display: block; min-width: 980px; width: 100%; height: auto; }
+  .arch .stage { cursor: pointer; }
+  .arch .stage .box { transition: stroke-width .12s ease; }
+  .arch .stage:hover .box, .arch .stage:focus-visible .box, .arch .stage[aria-pressed="true"] .box { stroke-width: 4; }
+  .arch .stage:focus-visible { outline: none; }
+  .arch text { font-family: var(--sans); fill: var(--ink); }
+  .arch .ttl { font-size: 15px; font-weight: 600; }
+  .arch .sml { font-size: 12px; fill: var(--muted); }
+  .arch .num { font-size: 18px; font-weight: 800; }
+  .arch .lane { font-size: 12px; font-weight: 600; fill: var(--muted); }
+  .arch-hint { color: var(--muted); font-size: .88rem; margin: 10px 4px 4px; }
+
+  /* charts */
+  .charts { display: grid; grid-template-columns: repeat(2, 1fr); gap: 18px; }
+  .charts > * { min-width: 0; }
+  .chart { padding: 18px 20px 16px; }
+  .chart h3 { margin-bottom: 2px; }
+  .chart .note { color: var(--muted); font-size: .86rem; margin: 0 0 14px; }
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: .85rem; color: var(--muted); margin: 0 0 10px; }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .key { width: 12px; height: 12px; border-radius: 3px; background: var(--c); display: inline-block; }
+  .hbars { display: grid; grid-template-columns: 150px 1fr; gap: 8px 12px; align-items: center; font-size: .86rem; }
+  .hbars .lab { color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .track { display: flex; flex-direction: column; justify-content: center; gap: 3px; min-width: 0; }
+  .bar-row { display: flex; align-items: center; gap: 8px; height: 16px; }
+  .track.pair .bar-row { height: 12px; }
+  .fill { height: 100%; min-width: 2px; background: var(--c); border-radius: 0 4px 4px 0; flex: none; }
+  .fill.stub { background: transparent; min-width: 0; width: 0; }
+  .val { font-size: .8rem; color: var(--ink); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .axis { display: grid; grid-template-columns: 150px 1fr; gap: 0 12px; font-size: .75rem; color: var(--muted); margin-top: 6px; }
+  .axis .ticks { display: flex; justify-content: space-between; border-top: 1px solid var(--rule); padding-top: 3px; margin-right: 46px; }
+  .plot { margin-right: 46px; }
+  .stack { display: flex; height: 18px; gap: 2px; flex: 1; min-width: 0; }
+  .stack .fill { border-radius: 0; height: 100%; }
+  .stack .fill:last-child { border-radius: 0 4px 4px 0; }
+  .tip { position: fixed; z-index: 50; pointer-events: none; background: var(--navy); color: #fff; font-size: .82rem;
+    padding: 7px 10px; border-radius: 6px; max-width: 280px; box-shadow: 0 4px 14px #13202e40; opacity: 0; transition: opacity .12s; }
+  .tip.on { opacity: 1; }
+
+  /* evidence matrix */
+  .toolbar { display: flex; flex-wrap: wrap; gap: 10px 22px; align-items: center; margin: 0 0 12px; font-size: .88rem; color: var(--muted); }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .chip { font: 600 .85rem var(--sans); border: 1px solid var(--rule); background: var(--panel); color: var(--ink);
+    padding: 6px 12px 6px 10px; border-radius: 999px; cursor: pointer; display: inline-flex; align-items: center; gap: 7px; }
+  .chip i { width: 10px; height: 10px; border-radius: 50%; background: var(--c); display: inline-block; }
+  .chip[aria-pressed="true"] { background: var(--navy); color: #fff; border-color: var(--navy); }
+  .scroll { position: relative; overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; font-size: .88rem; }
+  th, td { padding: 10px 12px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--rule); }
+  thead th { font-weight: 600; font-size: .8rem; color: var(--muted); background: #f7f9fc; }
+  tbody tr:last-child td { border-bottom: 0; }
+  td.c, th.c { text-align: center; white-space: nowrap; }
+  .what { font-weight: 600; display: block; }
+  .detail { display: block; color: var(--muted); font-size: .83rem; margin-top: 2px; }
+  .layer-tag { display: inline-block; font-size: .72rem; font-weight: 600; color: #fff; background: var(--c); padding: 1px 8px; border-radius: 999px; margin-right: 7px; vertical-align: 1px; }
+  tr[hidden] { display: none; }
+  .st { display: inline-flex; align-items: center; gap: 5px; font-size: .78rem; font-weight: 600; padding: 3px 8px 3px 6px; border-radius: 999px; }
+  .st svg { flex: none; }
+  .st.y { background: #e3f6e6; color: var(--good-text); }
+  .st.p { background: #fff3d6; color: var(--warning-text); }
+  .st.n { background: #eef1f4; color: var(--muted); }
+
+  /* CDM table */
+  .cdm td.n, .cdm th.n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .mini { display: inline-flex; align-items: center; gap: 8px; }
+  .mini b { display: inline-block; height: 8px; border-radius: 0 3px 3px 0; background: var(--c); }
+  .cdm-side { display: grid; grid-template-columns: 1.35fr .65fr; gap: 18px; align-items: start; }
+  .cdm-side > * { min-width: 0; }
+  .callout { padding: 16px 18px; border-left: 5px solid var(--c); }
+  .callout + .callout { margin-top: 14px; }
+  .callout p { margin: 6px 0 0; font-size: .92rem; }
+
+  /* audit timeline */
+  .steps { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0; position: relative; margin-top: 8px; }
+  .steps::before { content: ""; position: absolute; left: 12.5%; right: 12.5%; top: 22px; height: 4px; border-radius: 2px;
+    background: linear-gradient(90deg, var(--good) 0 66.6%, var(--warning) 0); }
+  .step { position: relative; padding: 0 8px; }
+  .node { width: 48px; height: 48px; margin: 0 auto 12px; border-radius: 50%; display: grid; place-items: center;
+    background: var(--panel); border: 4px solid var(--good); position: relative; font-weight: 800; color: var(--good-text); }
+  .step.doing .node { border-color: var(--warning); color: var(--warning-text); }
+  .step .card { padding: 14px 16px; height: calc(100% - 60px); }
+  .step .card p { margin: 6px 0 0; font-size: .88rem; }
+  .step .state { display: inline-flex; margin-top: 10px; }
+  .step .meta { display: block; margin-top: 8px; font-size: .8rem; color: var(--muted); }
+  .step ul { margin: 8px 0 0; padding-left: 16px; font-size: .84rem; }
+  .step li { margin-bottom: 4px; }
+
+  /* stack + docs */
+  .stackgrid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 14px; }
+  .cat { padding: 14px 16px; border-top: 5px solid var(--c); }
+  .cat ul { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+  .cat li { font-size: .8rem; background: color-mix(in srgb, var(--c) 11%, #fff); color: var(--ink);
+    border: 1px solid color-mix(in srgb, var(--c) 32%, #fff); padding: 2px 9px; border-radius: 999px; }
+  .docs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+  .doc { padding: 16px 18px; border-left: 5px solid var(--c); }
+  .doc ul { list-style: none; margin: 8px 0 0; padding: 0; font-size: .9rem; }
+  .doc li { padding: 3px 0; }
+
+  footer { margin-top: 50px; background: var(--navy); color: #c9d7e8; padding: 28px 0 36px; font-size: .86rem; }
+  footer p { margin: 0 0 8px; max-width: 100ch; }
+  footer a { color: #fff; }
+  footer code { background: #ffffff1f; color: #fff; }
+
+  @media (max-width: 1100px) {
+    .kpis { grid-template-columns: repeat(3, 1fr); }
+    .charts { grid-template-columns: 1fr; }
+    .stackgrid { grid-template-columns: repeat(3, 1fr); }
+    .cdm-side { grid-template-columns: 1fr; }
+  }
+  @media (max-width: 760px) {
+    .wrap { padding: 0 16px; }
+    .bar nav { display: none; }
+    .kpis { grid-template-columns: repeat(2, 1fr); }
+    .steps { grid-template-columns: 1fr; gap: 14px; }
+    .steps::before { display: none; }
+    .step .card { height: auto; }
+    .stackgrid, .docs { grid-template-columns: 1fr; }
+    .hbars, .axis { grid-template-columns: 110px 1fr; }
+  }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+
+<div class="bar">
+  <div class="wrap">
+    <div class="brand">
+      <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><rect x="1" y="1" width="24" height="24" rx="6" fill="#257de0"/><path d="M6 13h4l2-5 3 10 2-5h3" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <span>Healthcare Lakehouse</span>
+    </div>
+    <nav aria-label="Sections">
+      <a href="#architecture">Architecture</a>
+      <a href="#quality">Data and quality</a>
+      <a href="#evidence">Evidence</a>
+      <a href="#cdms">CDM tables</a>
+      <a href="#audit">Audit follow-up</a>
+      <a href="#docs">Docs</a>
+    </nav>
+  </div>
+</div>
+
+<header class="hero">
+  <div class="wrap">
+    <h1>Enterprise Healthcare Lakehouse: OMOP CDM 5.4 and real-world evidence</h1>
+    <p class="sub">Raw EHR and claims data taken through Bronze, Silver and OMOP CDM 5.4 to a quality gate and a
+      real-world evidence mart, with the OHDSI tools: first locally in Docker, then with the same code on AWS.</p>
+    <ul class="pills">
+      <li><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="7" fill="#0aac23"/><path d="M3.8 7.2l2.1 2 4.3-4.4" fill="none" stroke="#fff" stroke-width="1.8"/></svg>Milestones 1–7 complete</li>
+      <li><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="7" fill="#fbb315"/><path d="M7 3.5v4l2.4 1.4" fill="none" stroke="#13202e" stroke-width="1.6"/></svg>Milestone 8 in progress: the AWS teardown remains</li>
+      <li><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="7" fill="#fbb315"/><path d="M7 3.5v4l2.4 1.4" fill="none" stroke="#13202e" stroke-width="1.6"/></svg>Audit follow-up: tasks 1–3 done, task 4 in progress</li>
+      <li><a href="https://github.com/AmanagantiKranthi/enterprise-healthcare-omop-rwe">Repository on GitHub</a></li>
+    </ul>
+    <div class="kpis">
+      <div class="kpi" style="--c: var(--l-source)"><span class="n">3</span><span class="t">source datasets: EHR, the same EHR as FHIR R4, claims</span></div>
+      <div class="kpi" style="--c: var(--l-cdm)"><span class="n">63.0M</span><span class="t">rows in <code>cdm_synpuf</code>, 16 OMOP tables</span></div>
+      <div class="kpi" style="--c: var(--l-silver)"><span class="n">40</span><span class="t">versioned source-to-target mapping specs</span></div>
+      <div class="kpi" style="--c: var(--l-quality)"><span class="n">0</span><span class="t">rows differ when the ETL is restated in SQL</span></div>
+      <div class="kpi" style="--c: var(--series-2)"><span class="n">318</span><span class="t">automated tests passing, PostgreSQL and Delta included</span></div>
+      <div class="kpi" style="--c: var(--l-aws)"><span class="n">$2.67</span><span class="t">AWS cost to 13 Dec 2026; outputs equal to local</span></div>
+    </div>
+  </div>
+</header>
+
+<main>
+  <section id="architecture" aria-labelledby="arch-h">
+    <div class="wrap">
+      <h2 id="arch-h">Architecture</h2>
+      <p class="lead">Medallion layers on Spark, OMOP CDM 5.4 in PostgreSQL and Parquet, the OHDSI tools on top, and
+        the same code deployed to AWS. Select a stage to filter the evidence table to it.</p>
+      <div class="panel arch">
+        <svg viewBox="0 0 1260 484" role="group" aria-labelledby="arch-title">
+          <title id="arch-title">Pipeline architecture: sources, Bronze, Silver, OMOP CDM, quality gate, Gold and RWE, and the AWS deployment of the same code</title>
+          <defs>
+            <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#7c8a9a"/></marker>
+            <marker id="arr-aws" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#6a4ce2"/></marker>
+          </defs>
+          <rect x="6" y="8" width="1248" height="318" rx="12" fill="#f7f9fc" stroke="#dbe2ea"/>
+          <text class="lane" x="20" y="30">Local: Docker (PostgreSQL 16, Spark 3.5.6, OHDSI HADES, WebAPI and ATLAS), orchestrated by Dagster</text>
+
+          <g class="stage" data-stage="source" tabindex="0" role="button" aria-pressed="false" aria-label="Sources: filter the evidence table">
+            <rect class="box" x="20" y="46" width="176" height="266" rx="10" fill="#fff" stroke="#5b6b8c" stroke-width="2"/>
+            <path d="M20 56a10 10 0 0 1 10-10h156a10 10 0 0 1 10 10v24H20z" fill="#5b6b8c"/>
+            <text x="34" y="68" class="ttl" style="fill:#fff">Sources</text>
+            <g transform="translate(32,92)"><rect width="152" height="46" rx="7" fill="#eef1f6"/><text x="10" y="19" class="ttl" style="font-size:13px">MIMIC-IV Demo 2.2</text><text x="10" y="36" class="sml">EHR CSV, 100 patients</text></g>
+            <g transform="translate(32,146)"><rect width="152" height="46" rx="7" fill="#eef1f6"/><text x="10" y="19" class="ttl" style="font-size:13px">MIMIC-IV on FHIR</text><text x="10" y="36" class="sml">928,935 resources</text></g>
+            <g transform="translate(32,200)"><rect width="152" height="46" rx="7" fill="#eef1f6"/><text x="10" y="19" class="ttl" style="font-size:13px">CMS DE-SynPUF</text><text x="10" y="36" class="sml">116,352 beneficiaries</text></g>
+            <g transform="translate(32,254)"><rect width="152" height="46" rx="7" fill="#eef1f6"/><text x="10" y="19" class="ttl" style="font-size:13px">Athena vocabulary</text><text x="10" y="36" class="sml">137 million rows</text></g>
+          </g>
+
+          <g class="stage" data-stage="bronze" tabindex="0" role="button" aria-pressed="false" aria-label="Bronze: filter the evidence table">
+            <rect class="box" x="226" y="46" width="180" height="194" rx="10" fill="#fff" stroke="#b0683a" stroke-width="2"/>
+            <path d="M226 56a10 10 0 0 1 10-10h160a10 10 0 0 1 10 10v24H226z" fill="#b0683a"/>
+            <text x="240" y="68" class="ttl" style="fill:#fff">Bronze</text>
+            <g transform="translate(242,94)" aria-hidden="true"><path d="M0 6c0-4 30-4 30 0v26c0 4-30 4-30 0z" fill="#f6e7dc" stroke="#b0683a" stroke-width="1.6"/><ellipse cx="15" cy="6" rx="15" ry="4" fill="#f6e7dc" stroke="#b0683a" stroke-width="1.6"/></g>
+            <text x="282" y="110" class="num">SHA-256</text><text x="282" y="127" class="sml">ledger</text>
+            <text x="240" y="160" class="sml">Files as received</text>
+            <text x="240" y="178" class="sml">MIMIC 31/31, FHIR 30/30</text>
+            <text x="240" y="196" class="sml">Claims 8/8 files</text>
+            <text x="240" y="220" class="sml">Reruns skip known files</text>
+          </g>
+
+          <g class="stage" data-stage="silver" tabindex="0" role="button" aria-pressed="false" aria-label="Silver: filter the evidence table">
+            <rect class="box" x="436" y="46" width="186" height="194" rx="10" fill="#fff" stroke="#7d8c99" stroke-width="2"/>
+            <path d="M436 56a10 10 0 0 1 10-10h166a10 10 0 0 1 10 10v24H436z" fill="#7d8c99"/>
+            <text x="450" y="68" class="ttl" style="fill:#fff">Silver</text>
+            <text x="450" y="112" class="num">0</text><text x="468" y="112" class="sml">rows quarantined</text>
+            <text x="450" y="140" class="sml">Typed, rules, quarantine</text>
+            <text x="450" y="158" class="sml">10 MIMIC, 6 FHIR and</text>
+            <text x="450" y="176" class="sml">8 claims tables</text>
+            <text x="450" y="194" class="sml">One snapshot per run</text>
+            <text x="450" y="212" class="sml">Incremental Delta tables</text>
+            <text x="450" y="230" class="sml">(audit task 4)</text>
+          </g>
+
+          <g aria-hidden="true">
+            <rect x="436" y="262" width="186" height="50" rx="8" fill="#eef1f6" stroke="#5b6b8c" stroke-dasharray="4 3"/>
+            <text x="450" y="283" class="ttl" style="font-size:13px">Vocabulary snapshot</text>
+            <text x="450" y="301" class="sml">Maps to, UCUM, custom map</text>
+          </g>
+
+          <g class="stage" data-stage="cdm" tabindex="0" role="button" aria-pressed="false" aria-label="OMOP CDM 5.4: filter the evidence table">
+            <rect class="box" x="652" y="46" width="190" height="266" rx="10" fill="#fff" stroke="#257de0" stroke-width="2"/>
+            <path d="M652 56a10 10 0 0 1 10-10h170a10 10 0 0 1 10 10v24H652z" fill="#257de0"/>
+            <text x="666" y="68" class="ttl" style="fill:#fff">OMOP CDM 5.4</text>
+            <g transform="translate(668,92)" aria-hidden="true"><path d="M0 7c0-5 34-5 34 0v30c0 5-34 5-34 0z" fill="#dbeafc" stroke="#257de0" stroke-width="1.6"/><ellipse cx="17" cy="7" rx="17" ry="5" fill="#dbeafc" stroke="#257de0" stroke-width="1.6"/><path d="M0 18c0 5 34 5 34 0M0 28c0 5 34 5 34 0" fill="none" stroke="#257de0" stroke-width="1.2"/></g>
+            <text x="714" y="112" class="num">63.0M</text><text x="714" y="129" class="sml">rows, cdm_synpuf</text>
+            <text x="666" y="162" class="sml">cdm_mimic: 12 tables</text>
+            <text x="666" y="180" class="sml">cdm_mimic_fhir: 12 tables</text>
+            <text x="666" y="198" class="sml">cdm_synpuf: 16 tables</text>
+            <text x="666" y="224" class="sml">40 mapping specs (YAML)</text>
+            <text x="666" y="242" class="sml">PK 23/23, FK 156/156</text>
+            <text x="666" y="268" class="sml">PostgreSQL = Parquet</text>
+            <text x="666" y="286" class="sml">Persistent key maps</text>
+          </g>
+
+          <g class="stage" data-stage="quality" tabindex="0" role="button" aria-pressed="false" aria-label="Quality gate: filter the evidence table">
+            <rect class="box" x="872" y="46" width="184" height="194" rx="10" fill="#fff" stroke="#00a383" stroke-width="2"/>
+            <path d="M872 56a10 10 0 0 1 10-10h164a10 10 0 0 1 10 10v24H872z" fill="#00a383"/>
+            <text x="886" y="68" class="ttl" style="fill:#fff">Quality gate</text>
+            <g transform="translate(886,92)" aria-hidden="true"><path d="M14 0l13 5v10c0 9-6 15-13 18C7 30 1 24 1 15V5z" fill="#d9f4ec" stroke="#00a383" stroke-width="1.6"/><path d="M8 16l4 4 8-8" fill="none" stroke="#00a383" stroke-width="2.2"/></g>
+            <text x="922" y="112" class="num">0</text><text x="938" y="112" class="sml">rows differ</text>
+            <text x="886" y="150" class="sml">ETL restated in SQL</text>
+            <text x="886" y="168" class="sml">FHIR vs CSV reconciled</text>
+            <text x="886" y="186" class="sml">Golden test: PASS</text>
+            <text x="886" y="204" class="sml">Achilles, DQD reviewed</text>
+          </g>
+
+          <g class="stage" data-stage="gold" tabindex="0" role="button" aria-pressed="false" aria-label="Gold and RWE: filter the evidence table">
+            <rect class="box" x="1086" y="46" width="158" height="266" rx="10" fill="#fff" stroke="#d09a1a" stroke-width="2"/>
+            <path d="M1086 56a10 10 0 0 1 10-10h138a10 10 0 0 1 10 10v24h-158z" fill="#d09a1a"/>
+            <text x="1100" y="68" class="ttl" style="fill:#fff">Gold and RWE</text>
+            <g transform="translate(1100,94)" aria-hidden="true"><rect x="0" y="18" width="7" height="14" rx="1.5" fill="#d09a1a"/><rect x="10" y="9" width="7" height="23" rx="1.5" fill="#d09a1a"/><rect x="20" y="2" width="7" height="30" rx="1.5" fill="#d09a1a"/></g>
+            <text x="1100" y="150" class="num">67,667</text>
+            <text x="1100" y="168" class="sml">T2DM cohort, SynPUF</text>
+            <text x="1100" y="192" class="sml">MIMIC: 29 persons</text>
+            <text x="1100" y="214" class="sml">WebAPI and ATLAS</text>
+            <text x="1100" y="236" class="sml">Cohort as code</text>
+            <text x="1100" y="258" class="sml">Small cells</text>
+            <text x="1100" y="276" class="sml">suppressed</text>
+          </g>
+
+          <g fill="none" stroke="#7c8a9a" stroke-width="2" aria-hidden="true">
+            <path d="M184 115H224" marker-end="url(#arr)"/>
+            <path d="M184 169H204V150H224" marker-end="url(#arr)"/>
+            <path d="M184 223H210V180H224" marker-end="url(#arr)"/>
+            <path d="M184 277H434" marker-end="url(#arr)"/>
+            <path d="M406 143H434" marker-end="url(#arr)"/>
+            <path d="M622 143H650" marker-end="url(#arr)"/>
+            <path d="M622 287H636V250H650" marker-end="url(#arr)"/>
+            <path d="M842 143H870" marker-end="url(#arr)"/>
+            <path d="M842 280H1084" marker-end="url(#arr)"/>
+            <path d="M1056 143H1084" marker-end="url(#arr)"/>
+          </g>
+
+          <g class="stage" data-stage="aws" tabindex="0" role="button" aria-pressed="false" aria-label="AWS: filter the evidence table">
+            <rect class="box" x="6" y="342" width="1248" height="134" rx="12" fill="#f3f0fd" stroke="#6a4ce2" stroke-width="2" stroke-dasharray="7 5"/>
+            <text class="lane" x="20" y="364" style="fill:#4b33b5">On AWS (ap-south-1): the same code, every output equal to the local build; all infrastructure in Terraform</text>
+            <g transform="translate(20,380)"><rect width="176" height="80" rx="8" fill="#fff" stroke="#6a4ce2"/><text x="14" y="25" class="ttl" style="font-size:13.5px">Governance</text><text x="14" y="45" class="sml">CloudTrail, alerts</text><text x="14" y="63" class="sml">USD 2.67 to 13 Dec</text></g>
+            <g transform="translate(226,380)"><rect width="396" height="80" rx="8" fill="#fff" stroke="#6a4ce2"/><text x="14" y="25" class="ttl" style="font-size:13.5px">Amazon S3 and KMS</text><text x="14" y="45" class="sml">6 private buckets, one per layer</text><text x="14" y="63" class="sml">Customer managed keys</text></g>
+            <g transform="translate(652,380)"><rect width="190" height="80" rx="8" fill="#fff" stroke="#6a4ce2"/><text x="14" y="25" class="ttl" style="font-size:13.5px">AWS Glue 5.1 Flex</text><text x="14" y="45" class="sml">Silver and CDM jobs</text><text x="14" y="63" class="sml">Glue Data Catalog</text></g>
+            <g transform="translate(872,380)"><rect width="372" height="80" rx="8" fill="#fff" stroke="#6a4ce2"/><text x="14" y="25" class="ttl" style="font-size:13.5px">Amazon Redshift Serverless</text><text x="14" y="45" class="sml">Gold warehouse: both CDMs, cohort, marts</text><text x="14" y="63" class="sml">Private, Data API only</text></g>
+            <g fill="none" stroke="#6a4ce2" stroke-width="2"><path d="M622 420H650" marker-end="url(#arr-aws)"/><path d="M842 420H870" marker-end="url(#arr-aws)"/></g>
+          </g>
+        </svg>
+        <p class="arch-hint" id="arch-hint" aria-live="polite">Select a stage, or the AWS lane, to show its rows in the evidence table.</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="quality" aria-labelledby="quality-h">
+    <div class="wrap">
+      <h2 id="quality-h">Data and quality at a glance</h2>
+      <p class="lead">Figures from the build and quality evidence. Hover or focus a bar for its exact value.</p>
+      <div class="charts">
+
+        <div class="panel chart">
+          <h3>Rows per table in <code>cdm_synpuf</code></h3>
+          <p class="note">The 10 largest of its 16 tables. PostgreSQL equals Parquet for every table.</p>
+          <div class="hbars" id="c-rows"></div>
+          <div class="axis"><span></span><div class="ticks"><span>0</span><span>5M</span><span>10M</span><span>15M</span><span>20M</span></div></div>
+        </div>
+
+        <div class="panel chart">
+          <h3>Records without a standard concept</h3>
+          <p class="note">Share with concept_id = 0 per event table; the build gate is 5%. CPT-4 is licensed separately
+            and not in the vocabulary bundle, so claims procedures stay unmapped.</p>
+          <div class="legend"><span><i class="key" style="--c: var(--series-1)"></i><code>cdm_mimic</code></span><span><i class="key" style="--c: var(--series-2)"></i><code>cdm_synpuf</code></span></div>
+          <div class="hbars" id="c-map"></div>
+          <div class="axis"><span></span><div class="ticks"><span>0%</span><span>25%</span><span>50%</span><span>75%</span><span>100%</span></div></div>
+        </div>
+
+        <div class="panel chart">
+          <h3>DataQualityDashboard: failed checks</h3>
+          <p class="note">Of 2,384 checks per CDM (DQD 2.9.1). Every failure is explained in a written review; 0 errors.</p>
+          <div class="legend"><span><i class="key" style="--c: var(--series-2)"></i>failed, explained</span><span><i class="key" style="--c: #c9d6e6"></i>not failed</span></div>
+          <div class="hbars" id="c-dqd"></div>
+        </div>
+
+        <div class="panel chart">
+          <h3>Evidence coverage of 20 capabilities</h3>
+          <p class="note">Counted from the evidence table below.</p>
+          <div class="legend"><span><i class="key" style="--c: var(--good)"></i>done</span><span><i class="key" style="--c: var(--warning)"></i>in progress</span><span><i class="key" style="--c: #dfe5ec"></i>not done</span></div>
+          <div class="hbars" id="c-cov"></div>
+        </div>
+
+      </div>
+    </div>
+  </section>
+
+  <section id="evidence" aria-labelledby="evidence-h">
+    <div class="wrap">
+      <h2 id="evidence-h">What has been built, tested and run</h2>
+      <p class="lead">Each capability separates what is implemented, what is tested, what has run locally and what has
+        run on AWS. The detail line names the measured result; the link opens the evidence.</p>
+      <div class="toolbar">
+        <div class="chips" id="chips" role="group" aria-label="Filter by stage"></div>
+        <span id="filter-note" aria-live="polite"></span>
+      </div>
+      <div class="panel scroll">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Capability</th>
+              <th scope="col" class="c">Implemented</th>
+              <th scope="col" class="c">Tested</th>
+              <th scope="col" class="c">Run locally</th>
+              <th scope="col" class="c">On AWS</th>
+              <th scope="col">Evidence</th>
+            </tr>
+          </thead>
+          <tbody id="rows"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section id="cdms" aria-labelledby="cdms-h">
+    <div class="wrap">
+      <h2 id="cdms-h">The CDMs, table by table</h2>
+      <p class="lead">Rows per OMOP table from the build evidence. Each bar is relative to the largest table of the same CDM.</p>
+      <div class="cdm-side">
+        <div class="panel scroll">
+          <table class="cdm">
+            <thead><tr><th scope="col">OMOP table</th><th scope="col" class="n"><code>cdm_mimic</code> (EHR)</th><th scope="col" class="n"><code>cdm_synpuf</code> (claims)</th></tr></thead>
+            <tbody id="cdm-rows"></tbody>
+          </table>
+        </div>
+        <div>
+          <div class="panel callout" style="--c: var(--l-quality)">
+            <h3>Same patients, two formats</h3>
+            <p><code>cdm_mimic_fhir</code> is built from the FHIR R4 version of the MIMIC demo and compared with
+              <code>cdm_mimic</code> row by row: for example 90,750 measurement rows identical and 17,029 paired by an
+              explained cause, with no unexplained row.</p>
+          </div>
+          <div class="panel callout" style="--c: var(--l-cdm)">
+            <h3>Checked against independent references</h3>
+            <p>SQL restatement: MIMIC 36/36 checks and SynPUF 20/20, with 0 rows differing. Golden test against the
+              ETL-CMS expected output: PASS, 8 differing rows each explained.</p>
+          </div>
+          <div class="panel callout" style="--c: var(--warning)">
+            <h3>Known gap</h3>
+            <p>93% of <code>cdm_synpuf</code> procedures map to concept 0: CPT-4 codes keep concept 0 with their source
+              value because CPT-4 is licensed separately.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="audit" aria-labelledby="audit-h">
+    <div class="wrap">
+      <h2 id="audit-h">Audit follow-up, December 2026</h2>
+      <p class="lead">A hiring-manager style review listed findings. Each task fixes some of them and is committed only
+        after the project owner's review.</p>
+      <div class="steps">
+        <div class="step">
+          <div class="node" aria-hidden="true">1</div>
+          <div class="panel card">
+            <h3>Who did what</h3>
+            <p>Project roles and the use of an AI assistant recorded; milestone reports; design FAQ.</p>
+            <span class="meta">13 Dec, 682a0ea and 4e33673</span>
+            <span class="st y state"></span>
+          </div>
+        </div>
+        <div class="step">
+          <div class="node" aria-hidden="true">2</div>
+          <div class="panel card">
+            <h3>CI that tests what matters</h3>
+            <p>PostgreSQL integration tests, coverage floors, mypy, pip-audit, Terraform and Docker image checks.</p>
+            <span class="meta">13 Dec, 75afdc3 and 9ce1262</span>
+            <span class="st y state"></span>
+          </div>
+        </div>
+        <div class="step">
+          <div class="node" aria-hidden="true">3</div>
+          <div class="panel card">
+            <h3>Orchestration</h3>
+            <p>Dagster DAG: retries with backoff, failure alerts, restart from the failed step; run end to end with
+              Docker stopped and started.</p>
+            <span class="meta">14 Dec, 457fb4e; CI run 12 green, 287 tests</span>
+            <span class="st y state"></span>
+          </div>
+        </div>
+        <div class="step doing">
+          <div class="node" aria-hidden="true">4</div>
+          <div class="panel card">
+            <h3>Incremental processing</h3>
+            <p>Findings H3, M1 and M2: Silver merges changes instead of only rebuilding.</p>
+            <ul>
+              <li>Silver snapshots: one consistent input for the CDM (e8f3463)</li>
+              <li>Delta Lake merge by key: corrections, late records, replays (7a5ee8a, 318 tests)</li>
+              <li>Next: demonstration on 1,000 SynPUF beneficiaries, ADR-011, runbook</li>
+            </ul>
+            <span class="meta">14–15 Dec</span>
+            <span class="st p state"></span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="stack" aria-labelledby="stack-h">
+    <div class="wrap">
+      <h2 id="stack-h">Technology</h2>
+      <p class="lead">Versions as pinned in the repository.</p>
+      <div class="stackgrid">
+        <div class="panel cat" style="--c: var(--l-cdm)"><h3>Processing</h3><ul><li>Python 3.12 and 3.11</li><li>PySpark 3.5.6</li><li>Delta Lake 3.3.2</li><li>SQL</li><li>Java 17</li></ul></div>
+        <div class="panel cat" style="--c: var(--l-bronze)"><h3>Storage</h3><ul><li>PostgreSQL 16</li><li>Parquet</li><li>Amazon S3</li><li>Redshift Serverless</li></ul></div>
+        <div class="panel cat" style="--c: var(--l-quality)"><h3>OHDSI</h3><ul><li>OMOP CDM 5.4</li><li>Athena</li><li>WhiteRabbit</li><li>Rabbit-in-a-Hat</li><li>Usagi</li><li>Achilles 1.7.2</li><li>DQD 2.9.1</li><li>WebAPI 2.15.2</li><li>ATLAS 2.15.0</li></ul></div>
+        <div class="panel cat" style="--c: var(--l-aws)"><h3>Platform</h3><ul><li>Docker</li><li>Dagster 1.13</li><li>Terraform</li><li>AWS Glue 5.1</li><li>KMS</li><li>CloudTrail</li></ul></div>
+        <div class="panel cat" style="--c: var(--l-gold)"><h3>Engineering</h3><ul><li>GitHub Actions CI</li><li>pytest</li><li>ruff</li><li>mypy</li><li>pip-audit</li></ul></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="docs" aria-labelledby="docs-h">
+    <div class="wrap">
+      <h2 id="docs-h">Where to read more</h2>
+      <p class="lead">Links open the files in this repository.</p>
+      <div class="docs">
+        <div class="panel doc" style="--c: var(--l-source)">
+          <h3>Start</h3>
+          <ul>
+            <li><a href="README.md">README: overview and full evidence table</a></li>
+            <li><a href="docs/project_roles.md">Project roles and AI assistance</a></li>
+            <li><a href="docs/security/security_and_privacy.md">Security and privacy</a></li>
+            <li><a href="docs/reports/">Milestone reports</a></li>
+          </ul>
+        </div>
+        <div class="panel doc" style="--c: var(--l-cdm)">
+          <h3>Run it</h3>
+          <ul>
+            <li><a href="docs/runbooks/pipeline_mimic_iv_demo.md">MIMIC demo pipeline</a></li>
+            <li><a href="docs/runbooks/pipeline_mimic_iv_fhir_demo.md">FHIR R4 pipeline</a></li>
+            <li><a href="docs/runbooks/pipeline_cms_desynpuf.md">Claims pipeline (SynPUF)</a></li>
+            <li><a href="docs/runbooks/orchestration.md">Orchestrator (Dagster)</a></li>
+            <li><a href="docs/runbooks/atlas_webapi.md">WebAPI and ATLAS</a></li>
+            <li><a href="docs/runbooks/ci_local_checks.md">CI checks run locally</a></li>
+          </ul>
+        </div>
+        <div class="panel doc" style="--c: var(--l-gold)">
+          <h3>Decisions</h3>
+          <ul>
+            <li><a href="docs/adr/ADR-001-omop-cdm-v5.4.md">ADR-001 OMOP CDM 5.4</a></li>
+            <li><a href="docs/adr/ADR-007-claims-etl-cms-synpuf.md">ADR-007 Claims ETL</a></li>
+            <li><a href="docs/adr/ADR-008-aws-deployment.md">ADR-008 AWS deployment</a></li>
+            <li><a href="docs/adr/ADR-009-fhir-r4-track.md">ADR-009 FHIR R4 track</a></li>
+            <li><a href="docs/adr/ADR-010-orchestration.md">ADR-010 Orchestration</a></li>
+            <li><a href="docs/adr/">All decision records</a></li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <p>A portfolio project on open, de-identified and synthetic data: no PHI, and no HIPAA compliance claim. Built with
+      an AI assistant (Claude); who decided, wrote and reviewed what is in <a href="docs/project_roles.md">project_roles.md</a>.</p>
+    <p>Figures from the README and <code>docs/evidence/</code> at commit 7a5ee8a (14 December 2026).</p>
+  </div>
+</footer>
+
+<div class="tip" id="tip" role="tooltip"></div>
+
+<script>
+  const STAGES = {
+    source: ["Sources", "--l-source"], bronze: ["Bronze", "--l-bronze"], silver: ["Silver", "--l-silver"],
+    cdm: ["OMOP CDM", "--l-cdm"], quality: ["Quality", "--l-quality"], gold: ["Gold and RWE", "--l-gold"],
+    aws: ["AWS", "--l-aws"], eng: ["Engineering", "--muted"],
+  };
+  // [capability, detail, stage, implemented, tested, run locally, on AWS, evidence]  y done, p in progress, n not done
+  const ROWS = [
+    ["Download and verify the sources", "6 sources, 0 checksum mismatches; 8 of 8 reference row counts match", "source", "y", "y", "y", "n", "docs/evidence/source_row_counts.md"],
+    ["Profile the sources (WhiteRabbit)", "MIMIC 31 tables, 342 fields; CMS 8 tables, 545 fields; small cells suppressed", "source", "y", "y", "y", "n", "docs/evidence/whiterabbit_src_cms.md"],
+    ["Bronze ingestion", "MIMIC 31/31 files, 1,398,500 rows; FHIR 30/30; claims 8/8; reruns skipped", "bronze", "y", "y", "y", "n", "docs/evidence/bronze_mimic_iv_demo.md"],
+    ["Silver contract and quarantine", "MIMIC 10/10, FHIR 6/6, claims 8/8 PASS, 0 quarantined", "silver", "y", "y", "y", "y", "docs/evidence/silver_cms_desynpuf_sample1.md"],
+    ["Silver snapshots (task 4)", "A run publishes all its tables or none; MIMIC 10/10 in one snapshot, read by the CDM build", "silver", "y", "y", "y", "n", "docs/evidence/silver_mimic_iv_demo.md"],
+    ["Incremental Delta tables (task 4)", "Merge by key, late and corrected records, replays; 318 tests pass; demonstration on claims in progress", "silver", "y", "y", "p", "n", "src/omop_lakehouse/silver/incremental.py"],
+    ["Mapping specs and vocabulary mapping", "12 MIMIC and 16 claims specs, every one tested; diagnoses 1.04% to concept 0", "cdm", "y", "y", "y", "n", "docs/evidence/mapping_specs_mimic_iv_demo.md"],
+    ["cdm_mimic (EHR)", "12 tables; keys 23/23, foreign keys 156/156; on Glue 11/12 fingerprints equal (cdm_source names the commit)", "cdm", "y", "y", "y", "y", "docs/evidence/omop_cdm_mimic.md"],
+    ["cdm_mimic_fhir (FHIR R4)", "12 tables from 12 delta specs; every gate PASS", "cdm", "y", "y", "y", "n", "docs/evidence/omop_cdm_mimic_fhir.md"],
+    ["cdm_synpuf (claims)", "16 tables, 63,041,898 rows; on Glue 15/16 fingerprints equal", "cdm", "y", "y", "y", "y", "docs/evidence/omop_cdm_synpuf.md"],
+    ["ETL restated in SQL", "MIMIC 36/36 checks, SynPUF 20/20; 0 rows differ in every table", "quality", "y", "y", "y", "n", "docs/evidence/reconciliation_cms_desynpuf_sample1.md"],
+    ["CSV vs FHIR reconciliation", "11 tables row by row; 0 unexplained rows", "quality", "y", "y", "y", "n", "docs/evidence/reconcile_cdm_mimic_vs_cdm_mimic_fhir.md"],
+    ["Golden test against ETL-CMS", "PASS; 8 differing rows, each explained", "quality", "y", "y", "y", "n", "docs/evidence/golden_etl_cms_de0.md"],
+    ["Achilles and DataQualityDashboard", "SynPUF: 2,384 checks, 159 failed and each explained, 0 errors", "quality", "y", "y", "y", "n", "docs/evidence/dqd_cdm_synpuf.md"],
+    ["WebAPI and ATLAS", "Verify 9/9; sources MIMIC and SYNPUF", "gold", "y", "y", "y", "n", "docs/evidence/webapi_atlas.md"],
+    ["Type 2 diabetes cohort as code", "MIMIC 29, SYNPUF 67,667; second SQL implementation: 0 differences; on Redshift 9/9 equal", "gold", "y", "y", "y", "y", "docs/evidence/cohort_t2dm_synpuf.md"],
+    ["Gold RWE marts and reports", "6/6 consistency checks per source; on Redshift 81/81 aggregates equal to PostgreSQL", "gold", "y", "y", "y", "y", "docs/evidence/rwe_t2dm_synpuf.md"],
+    ["AWS foundation, alerts and reviews", "Terraform: KMS, 6 private buckets, CloudTrail; IAM Access Analyzer 0 findings; USD 2.67", "aws", "y", "y", "n", "y", "docs/evidence/aws_foundation.md"],
+    ["Orchestration (Dagster)", "29 tests; full MIMIC run with Docker stopped, then restarted from the failed step", "eng", "y", "y", "y", "n", "docs/evidence/orchestration_failure_recovery.md"],
+    ["CI and code quality", "ruff, mypy, pip-audit, tests with PostgreSQL and Delta, coverage floors, Terraform, image build", "eng", "y", "y", "y", "n", "docs/runbooks/ci_local_checks.md"],
+  ];
+  const COLS = ["Implemented", "Tested", "Run locally", "On AWS"];
+  const WORD = { y: "Done", p: "In progress", n: "Not done" };
+  const ICON = {
+    y: '<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="6" fill="#0aac23"/><path d="M3.2 6.2l1.8 1.7 3.8-3.8" fill="none" stroke="#fff" stroke-width="1.6"/></svg>',
+    p: '<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="6" fill="#fbb315"/><path d="M6 3v3.4l2 1.2" fill="none" stroke="#13202e" stroke-width="1.4"/></svg>',
+    n: '<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="5" fill="none" stroke="#a3afbb" stroke-width="1.6"/></svg>',
+  };
+  const fmt = n => n.toLocaleString("en-US");
+  document.querySelectorAll(".step .state").forEach(s => {
+    const v = s.classList.contains("p") ? "p" : "y";
+    s.innerHTML = ICON[v] + (v === "p" ? "In progress" : "Done");
+  });
+
+  // evidence table
+  const tbody = document.getElementById("rows");
+  for (const [what, detail, stage, ...rest] of ROWS) {
+    const evidence = rest.pop();
+    const [label, tone] = STAGES[stage];
+    const tr = document.createElement("tr");
+    tr.dataset.stage = stage;
+    tr.innerHTML = `<td><span class="what"><span class="layer-tag" style="--c: var(${tone})">${label}</span>${what}</span><span class="detail">${detail}</span></td>` +
+      rest.map((v, i) => `<td class="c"><span class="st ${v}">${ICON[v]}${WORD[v]}<span class="sr"> (${COLS[i]})</span></span></td>`).join("") +
+      `<td><a href="${evidence}">${evidence.split("/").pop()}</a></td>`;
+    tbody.appendChild(tr);
+  }
+
+  // one filter state for the chips and the architecture stages
+  const chips = document.getElementById("chips");
+  const note = document.getElementById("filter-note");
+  const hint = document.getElementById("arch-hint");
+  const used = [...new Set(ROWS.map(r => r[2]))];
+  chips.innerHTML = `<button class="chip" data-stage="" aria-pressed="true">All stages</button>` +
+    used.map(s => `<button class="chip" data-stage="${s}" aria-pressed="false"><i style="--c: var(${STAGES[s][1]})"></i>${STAGES[s][0]}</button>`).join("");
+  const archStages = document.querySelectorAll(".arch .stage");
+  function show(stage) {
+    tbody.querySelectorAll("tr").forEach(tr => { tr.hidden = !!stage && tr.dataset.stage !== stage; });
+    chips.querySelectorAll(".chip").forEach(c => c.setAttribute("aria-pressed", String(c.dataset.stage === (stage || ""))));
+    archStages.forEach(g => g.setAttribute("aria-pressed", String(g.dataset.stage === stage)));
+    const count = tbody.querySelectorAll("tr:not([hidden])").length;
+    note.textContent = stage ? `${count} capabilities in ${STAGES[stage][0]}` : `${count} capabilities`;
+    hint.textContent = stage ? `Showing ${STAGES[stage][0]} in the evidence table. Select it again to show every stage.`
+                             : "Select a stage, or the AWS lane, to show its rows in the evidence table.";
+  }
+  chips.addEventListener("click", e => { const b = e.target.closest(".chip"); if (b) show(b.dataset.stage); });
+  const smooth = () => matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
+  archStages.forEach(g => {
+    const go = () => {
+      const on = g.getAttribute("aria-pressed") === "true";
+      show(on ? "" : g.dataset.stage);
+      if (!on) document.getElementById("evidence").scrollIntoView({ behavior: smooth() });
+    };
+    g.addEventListener("click", go);
+    g.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } });
+  });
+  show("");
+
+  // charts: HTML bars, values from the evidence files
+  const bar = (pct, color, tip, label) =>
+    `<span class="bar-row"><span class="fill" style="width:${Math.max(pct, 0.3)}%; --c:${color}" data-tip="${tip}" tabindex="0" aria-label="${tip}"></span><span class="val">${label}</span></span>`;
+
+  const SYN = [["condition_occurrence", 16092043], ["condition_era", 15174459], ["procedure_occurrence", 10592238],
+    ["drug_era", 6315134], ["drug_exposure", 6044472], ["visit_occurrence", 5535832], ["observation", 1815963],
+    ["provider", 635456], ["measurement", 439879], ["device_exposure", 140051]];
+  document.getElementById("c-rows").innerHTML = SYN.map(([t, n]) =>
+    `<span class="lab" title="${t}">${t}</span><span class="track plot">${bar(n / 20e6 * 100, "var(--series-1)", `${t}: ${fmt(n)} rows`, (n / 1e6).toFixed(1) + "M")}</span>`).join("");
+
+  const MAP = [["condition", 1.04, 0.06], ["procedure", 3.93, 92.96], ["drug", 3.39, 0.40],
+    ["measurement", 4.78, 0.00], ["observation", 0.00, 0.00], ["device", null, 0.00]];
+  document.getElementById("c-map").innerHTML = MAP.map(([t, m, s]) =>
+    `<span class="lab">${t}</span><span class="track pair plot">` +
+    (m === null ? `<span class="bar-row"><span class="val" style="color:var(--muted)">not in cdm_mimic</span></span>`
+                : bar(m, "var(--series-1)", `cdm_mimic ${t}: ${m.toFixed(2)}% with concept 0`, m.toFixed(2) + "%")) +
+    bar(s, "var(--series-2)", `cdm_synpuf ${t}: ${s.toFixed(2)}% with concept 0`, s.toFixed(2) + "%") + `</span>`).join("");
+
+  const DQD = [["cdm_mimic", 38], ["cdm_synpuf", 159]];
+  document.getElementById("c-dqd").innerHTML = DQD.map(([t, f]) =>
+    `<span class="lab">${t}</span><span class="track"><span class="bar-row"><span class="stack">` +
+    `<span class="fill" style="width:${f / 2384 * 100}%; --c: var(--series-2)" data-tip="${t}: ${f} failed checks (${(f / 2384 * 100).toFixed(1)}%), each explained" tabindex="0"></span>` +
+    `<span class="fill" style="flex:1; --c: #c9d6e6" data-tip="${t}: ${fmt(2384 - f)} of 2,384 checks did not fail" tabindex="0"></span></span>` +
+    `<span class="val">${f} failed</span></span></span>`).join("");
+
+  const total = ROWS.length;
+  document.getElementById("c-cov").innerHTML = COLS.map((c, i) => {
+    const y = ROWS.filter(r => r[3 + i] === "y").length, p = ROWS.filter(r => r[3 + i] === "p").length, n = total - y - p;
+    return `<span class="lab">${c}</span><span class="track"><span class="bar-row"><span class="stack">` +
+      `<span class="fill" style="width:${y / total * 100}%; --c: var(--good)" data-tip="${c}: ${y} of ${total} done" tabindex="0"></span>` +
+      (p ? `<span class="fill" style="width:${p / total * 100}%; --c: var(--warning)" data-tip="${c}: ${p} in progress" tabindex="0"></span>` : "") +
+      (n ? `<span class="fill" style="flex:1; --c: #dfe5ec" data-tip="${c}: ${n} not done" tabindex="0"></span>` : "") +
+      `</span><span class="val">${y}/${total}</span></span></span>`;
+  }).join("");
+
+  // CDM table with in-cell bars
+  const CDM = [["person", 100, 116352], ["observation_period", 100, 124671], ["visit_occurrence", 275, 5535832],
+    ["condition_occurrence", 3945, 16092043], ["procedure_occurrence", 789, 10592238], ["drug_exposure", 18163, 6044472],
+    ["device_exposure", null, 140051], ["measurement", 107779, 439879], ["observation", 2040, 1815963], ["death", 31, 5461],
+    ["condition_era", 3469, 15174459], ["drug_era", 7683, 6315134], ["provider, care_site, location", null, 645342], ["cdm_source", 1, 1]];
+  const maxM = 107779, maxS = 16092043;
+  document.getElementById("cdm-rows").innerHTML = CDM.map(([t, m, s]) => {
+    const cell = (v, max, c) => v === null ? `<td class="n" style="color:var(--muted)">not built</td>` :
+      `<td class="n"><span class="mini"><b style="width:${Math.max(v / max * 90, 1)}px; --c:${c}"></b>${fmt(v)}</span></td>`;
+    return `<tr><td>${t}</td>${cell(m, maxM, "var(--series-1)")}${cell(s, maxS, "var(--series-2)")}</tr>`;
+  }).join("");
+
+  // tooltip on bars, for hover and keyboard focus
+  const tip = document.getElementById("tip");
+  const place = (el, x, y) => {
+    tip.textContent = el.dataset.tip; tip.classList.add("on");
+    tip.style.left = Math.max(8, Math.min(x + 12, innerWidth - tip.offsetWidth - 8)) + "px";
+    tip.style.top = Math.max(8, y - 40) + "px";
+  };
+  document.addEventListener("pointermove", e => { const el = e.target.closest("[data-tip]"); el ? place(el, e.clientX, e.clientY) : tip.classList.remove("on"); });
+  document.addEventListener("focusin", e => { const el = e.target.closest("[data-tip]"); if (el) { const r = el.getBoundingClientRect(); place(el, r.left + r.width / 2, r.top); } });
+  document.addEventListener("focusout", () => tip.classList.remove("on"));
+</script>
+</body>
+</html>
