@@ -10,8 +10,13 @@ mapping specs, and the project's working notes. Where there is no record, this f
   **all 64 commits** are recorded under the project owner's Git identity (`AmanagantiKranthi`) and **61 carry the
   trailer** `Co-Authored-By: Claude`, which marks commits whose content Claude wrote in whole or in part. The other 3
   (`8ebd778`, `2ed5c19`, `cb1b601`, all 2026-12-02) carry no trailer; the record does not say who wrote them, and the
-  project used Claude from the start, so no independent authorship is claimed for them either. Later commits follow
-  the same convention. To check (leave out `4e66766` to include the later commits; in PowerShell, write
+  project used Claude from the start, so no independent authorship is claimed for them either. Later commits from
+  the project machine follow the same convention, except `7a5ee8a` (2026-12-14), which carries no trailer: its
+  message records runs in the same sandbox as `e8f3463`, which does, and the record does not say who wrote it. The
+  commits of 2026-12-15 authored as `Kranthi Kumar Amanaganti` (the role-note commits `5b77c36` to `27896b3` and the
+  commits of pull requests #2 to #7 made on GitHub) were written by Claude from a cloud session and carry no
+  trailer; the evidence commits `cd96e77` and `639f096` and the merge commit `15691f2` (conflicts resolved by
+  Claude) were made by the owner on the project machine. To check (leave out `4e66766` to include the later commits; in PowerShell, write
   `(git log ...).Count` instead of `| wc -l`):
   - `git log 4e66766 --oneline | wc -l` gives 64;
   - `git log 4e66766 --oneline --grep='Co-Authored-By: Claude' | wc -l` gives 61. Search the message with
@@ -32,7 +37,7 @@ mapping specs, and the project's working notes. Where there is no record, this f
 ## Roles per milestone
 
 "Week N" in older documents, code comments and test names is the planned block of work now called Milestone N. A
-week was not a calendar week: the whole project ran from 2026-12-02 to 2026-12-13. Dates and times are IST, from the
+week was not a calendar week: the whole project ran from 2026-12-02 to 2026-12-15. Dates and times are IST, from the
 commits and the reports.
 
 | Milestone (older name) | Dates | Scope | Decided by | Written by | Human review recorded | Report |
@@ -44,7 +49,7 @@ commits and the reports.
 | M5 (Week 5, Phase B) | 2026-12-04, 20:26–23:24 | WebAPI and ATLAS, T2DM cohort as code, Gold mart, descriptive RWE | Claude under the owner's blanket approval of 2026-12-04 (ADR-005, ADR-006); the owner accepted the ATLAS licence dialog himself | Claude, on the owner's machine through remote access he granted | None | `docs/reports/2026-12-04_m5_atlas_cohort_rwe.md` |
 | M6 (Week 6, Phase C) | 2026-12-04 to 2026-12-05 14:50 | CMS DE-SynPUF claims → `cdm_synpuf`, SQL reconciliation, OHDSI tools on claims | Claude under the owner's blanket approval of 2026-12-04 (ADR-007); CPT-4 licence left to the owner | Claude | None (the 16 claims specs: reviewed by Claude) | `docs/reports/2026-12-04_m6_claims_cms_synpuf.md` |
 | M7 (Week 7, Phase D) | 2026-12-05 15:41 to 2026-12-13 08:05 | AWS: Terraform foundation, Glue, Redshift Serverless, alerts, policy and cost review | Claude under the owner's blanket approval of 2026-12-05 (ADR-008) | Claude; the owner ran the PowerShell batches and did every sign-in, MFA and credential step | None (Terraform plans and cost estimates checked by Claude before each apply) | `docs/reports/2026-12-05_m7_aws_deployment.md` |
-| M8 (Week 8, Phase E) | 2026-12-13 from 08:05 (in progress) | Security and privacy documentation, CI and licence, FHIR R4 track (`cdm_mimic_fhir`), cross-format reconciliation; review follow-up: this roles documentation (`682a0ea`) | Claude under the owner's blanket approval of 2026-12-13 (ADR-009); the owner chose option 1 of FH-D1. Review follow-up: the owner approved the plan, chose the rename scope and the file names, and confirmed that no item-by-item owner review took place in Milestones 4–8 | Claude; the owner first chose to write the FHIR code himself, then at 09:12 asked Claude for the complete code, and ran the commands, tests, commits and pushes | None for the FHIR track (the 12 FHIR specs: reviewed by Claude). The owner approved the `682a0ea` diff before applying it; no line-by-line review recorded | No report yet |
+| M8 (Week 8, Phase E) | 2026-12-13 08:05 to 2026-12-15 | Security and privacy documentation, CI and licence, FHIR R4 track (`cdm_mimic_fhir`), cross-format reconciliation; review follow-up: this roles documentation (`682a0ea`); CI hardening; Dagster orchestration (ADR-010); Silver snapshots and incremental Delta Lake Silver (ADR-011); PySpark 3.5.8 and more tests; AWS teardown | Claude under the owner's blanket approval of 2026-12-13 (ADR-009); the owner chose option 1 of FH-D1. Review follow-up: the owner approved the plan, chose the rename scope and the file names, and confirmed that no item-by-item owner review took place in Milestones 4–8. ADR-010: the owner approved the plan (2026-12-14). ADR-011: the owner (confirmed 2026-12-15). The changes of 2026-12-15 (PySpark 3.5.8, tests, CI, documentation): Claude under the owner's approvals in the chat. Teardown: the owner's decision of 2026-12-13 | Claude; the owner first chose to write the FHIR code himself, then at 09:12 asked Claude for the complete code, and ran the commands, tests, commits and pushes. 2026-12-15: Claude from a cloud session, through GitHub pull requests; the owner ran the local evidence, the merge commit of his two unpushed commits and the AWS teardown | None for the FHIR track (the 12 FHIR specs: reviewed by Claude). The owner approved the `682a0ea` diff before applying it; no line-by-line review recorded. ADR-011: the owner answered four questions on the draft (who decided, alternatives, IS-10, decision ids); no line-by-line review recorded | `docs/reports/2026-12-13_m8_fhir_hardening_teardown.md` |
 
 ## Where the roles appear in other files
 

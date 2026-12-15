@@ -2,7 +2,7 @@
 
 - Status: AW-1 to AW-9 and AW-11 Accepted (2026-12-05); AW-12 Accepted 2026-12-08 (both sources verified on
   Glue); AW-10 Accepted 2026-12-08 (CDM and Gold marts verified on Redshift). Closes the open item of ADR-003
-  (Glue 5.1 vs 6.0).
+  (Glue 5.1 vs 6.0). The stack was removed on 2026-12-15 (see Consequences, teardown done).
 - Roles: see `docs/project_roles.md`
 - Scope: Milestone 7, Phase D (2026-12-05 to 2026-12-13; called Week 7 in older documents). The local platform
   (Milestones 1–6) stays the reference; AWS runs the same code.
@@ -205,6 +205,17 @@ Glue 6.0 standard, so the price does not argue for an early Spark 4 migration (A
   interview preparation on the live system (about USD 3 per month: two KMS keys, the secret, storage), then
   `terraform destroy` and delete the Redshift log groups `/aws/redshift/omop-lakehouse-dev/*`, which Redshift created
   outside Terraform (`docs/runbooks/aws_teardown.md`). This replaces the "destroy at the end of Week 7" of AW-7.
+- Teardown done on 2026-12-15 (`docs/runbooks/aws_teardown.md`): last evidence committed first (`cd96e77`: USD 2.96
+  for the month to 2026-12-15, of which Glue 1.65; Redshift 3,120 RPU-seconds in all, paid by the free trial); state
+  moved to a local file; `force_destroy` set on the six buckets; the last `terraform destroy` removed 69 resources
+  (the state held 69 managed resources before and 0 after). The destroy ran three times: the first at 14:45–14:47
+  IST; then step 3 of the runbook was run twice more on the empty state, which created the stack again (KMS keys
+  created at 15:24 and 18:25 IST), and each time it was destroyed again (by 15:30 and 18:30). The runbook now stops
+  step 3 on an empty state. Final checks (18:55 IST): no bucket, Redshift workgroup, KMS alias or Redshift log group
+  left; the six project KMS keys (two per stack) are `PendingDeletion` until 2026-12-22 and not charged. What stays
+  is listed in the runbook. The evidence
+  under `docs/evidence/aws/` stays as the record of the deployment. A last Cost Explorer check follows after
+  2026-12-16, because Cost Explorer can be a day behind.
 
 ## References
 

@@ -7,8 +7,8 @@ AWS deployment path (S3, Glue, Glue Data Catalog, Redshift, Terraform).
 
 [![ci](https://github.com/AmanagantiKranthi/enterprise-healthcare-omop-rwe/actions/workflows/ci.yml/badge.svg)](https://github.com/AmanagantiKranthi/enterprise-healthcare-omop-rwe/actions/workflows/ci.yml)
 
-> Status: **Milestones 1–7 complete; Milestone 8 in progress** (2026-12-02 to 2026-12-13; security and privacy
-> controls and the FHIR R4 track done; the AWS teardown remains). Milestone reports: `docs/reports/`. Built with an AI
+> Status: **Milestones 1–8 complete** (2026-12-02 to 2026-12-15). The AWS deployment ran from 2026-12-05 and was
+> removed on 2026-12-15; its evidence stays. Milestone reports: `docs/reports/`. Built with an AI
 > assistant (Claude); who decided, wrote and reviewed what: `docs/project_roles.md`. A portfolio project on open,
 > de-identified and synthetic data: no PHI, and no HIPAA compliance claim (`docs/security/security_and_privacy.md`).
 
@@ -21,7 +21,7 @@ AWS deployment path (S3, Glue, Glue Data Catalog, Redshift, Terraform).
 | Proof the ETL is right | Each ETL restated independently in SQL and compared row by row (0 rows differ); the CSV-built and FHIR-built CDMs reconciled row by row (0 unexplained rows, each difference traced to a decision or a source difference); golden test against ETL-CMS; strict primary and foreign keys; Achilles and DataQualityDashboard with every failure explained |
 | OHDSI tools | WhiteRabbit, Rabbit-in-a-Hat (generated from the specs), Usagi, Athena, Achilles, DataQualityDashboard, WebAPI and ATLAS |
 | RWE | Type 2 diabetes cohort as code (CIRCE JSON in Git, generated through WebAPI, checked by a second SQL implementation); descriptive Gold mart and report with small-cell suppression |
-| AWS | Terraform in `ap-south-1`: S3 per layer with KMS, Glue 5.1 Flex running the same code, Redshift Serverless Gold warehouse, CloudTrail, alerts; every AWS output equals the local build; USD 2.67 to 2026-12-13 |
+| AWS | Terraform in `ap-south-1`: S3 per layer with KMS, Glue 5.1 Flex running the same code, Redshift Serverless Gold warehouse, CloudTrail, alerts; every AWS output equalled the local build; deployed 2026-12-05, removed 2026-12-15 with `terraform destroy` (69 resources); USD 2.96 for the month to 2026-12-15 |
 | Engineering | Idempotent runs with manifests and atomic publish, quarantine, persistent surrogate keys, Silver snapshots (a Silver run publishes all its tables or none; the CDM builds read one consistent snapshot) and incremental Silver tables merged by key into Delta Lake 3.3.2 (ADR-011; tested on synthetic change sets, not yet run on real data), 323 tests passing in CI, including the PostgreSQL integration tests (atomic swap, SQL reconciliation) on a PostgreSQL 16 service; coverage floors, ruff (security rules), mypy, pip-audit, Terraform validate and a Docker image build in CI; Dagster DAG of the local pipeline (retries with backoff for transient failures, failure alerts, restart from the failed step, one pipeline run id); 11 architecture decision records |
 
 ## Architecture
@@ -81,7 +81,7 @@ AWS (ADR-008). The full component list and evidence for each part are in the tab
 
 ## Evidence table
 
-| Capability | Implemented | Tested | Run locally | Deployed on AWS | Evidence |
+| Capability | Implemented | Tested | Run locally | Deployed on AWS (2026-12-05 to 2026-12-15, then removed) | Evidence |
 | --- | --- | --- | --- | --- | --- |
 | Local environment inventory | Yes | — | Yes | — | `docs/environment.md` |
 | Source registry with pinned checksums | Yes | Yes | Yes | — | `config/sources/source_registry.yaml` |
@@ -124,6 +124,7 @@ AWS (ADR-008). The full component list and evidence for each part are in the tab
 | Security and cost review on AWS: every project policy (16) checked with IAM Access Analyzer `ValidatePolicy`; cost per service and record type from Cost Explorer | Yes | Yes: unit tests for the helpers | — | Yes: 0 findings after fixing 2 (a redundant ARN, a condition operator); USD 2.67 for the month to 2026-12-13 incl. GST | `scripts/aws_review.py`, `docs/evidence/aws/iam_review.md`, `docs/evidence/aws/cost.md`, ADR-008 |
 | Security and privacy controls: HIPAA Security Rule technical safeguards (164.312) mapped to the implemented controls, privacy rules, secrets, detection and the known gaps (no compliance claim) | Yes | Each control points to the evidence that checked it | Yes | Yes | `docs/security/security_and_privacy.md` |
 | AWS foundation in Terraform (`ap-south-1`): 2 customer managed KMS keys, 6 private S3 buckets (bronze, silver, cdm, artifacts, tfstate, audit), multi-region CloudTrail trail, USD 20 monthly budget; remote state in S3 with a lock file; deployer group with IAM limited to the project's path | Yes | Yes: plan reviewed (48 to add); after the apply: trail logging, key rotation on, an SSE-S3 upload denied, a default upload stored with SSE-KMS, `terraform plan` "No changes" from local and from remote state | — | Yes | `infra/terraform/`, `docs/evidence/aws_foundation.md`, ADR-008 |
+| AWS teardown (2026-12-15): last cost and Redshift evidence, Terraform state moved off S3, `force_destroy` on the six buckets, `terraform destroy`, the Redshift log groups, checks | Yes | — | — | Yes: 69 resources removed; no bucket, workgroup, KMS alias or Redshift log group left; the KMS keys pending deletion until 2026-12-22 | `docs/runbooks/aws_teardown.md`, `docs/evidence/aws/cost.md`, ADR-008 |
 
 ## Data sources
 
