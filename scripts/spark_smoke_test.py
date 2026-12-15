@@ -1,7 +1,7 @@
 """Spark runtime smoke test (runs inside the omop-spark container).
 
 Checks, in order:
-  1. Runtime versions match the Glue 5.1 pins: Python 3.11, Spark 3.5.6, Java 17.
+  1. Runtime versions match the image pins: Python 3.11, Spark 3.5.8, Java 17 (Glue 5.1: Spark 3.5.6, see ADR-003).
   2. A DataFrame round-trip: write Parquet to data/silver/_smoke_test, read it back, compare.
   3. Spark can read real landing data: hosp/patients.csv.gz from the MIMIC-IV demo has 100 rows.
 
@@ -28,7 +28,7 @@ PATIENTS = REPO_ROOT / "data" / "landing" / "mimic_iv_demo" / "hosp" / "patients
 
 EVIDENCE = REPO_ROOT / "docs" / "evidence" / "spark_smoke_test.md"
 
-EXPECTED = {"python": "3.11", "spark": "3.5.6", "java_major": "17"}
+EXPECTED = {"python": "3.11", "spark": "3.5.8", "java_major": "17"}
 LINES: list[str] = []
 
 

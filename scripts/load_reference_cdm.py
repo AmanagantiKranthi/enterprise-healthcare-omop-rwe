@@ -1,6 +1,6 @@
 """Load a pre-converted OMOP CDM reference dataset (Parquet) into its PostgreSQL schema with PySpark JDBC.
 
-Runs inside the omop-spark container (Python 3.11, Spark 3.5.6, Java 17 - the AWS Glue 5.1 versions):
+Runs inside the omop-spark container (Python 3.11, Spark 3.5.8, Java 17 - the AWS Glue 5.1 line; Glue runs 3.5.6):
 
     docker compose -f docker/compose.yaml --profile spark run --rm spark \
         python3.11 scripts/load_reference_cdm.py --schema ref_synthea27nj

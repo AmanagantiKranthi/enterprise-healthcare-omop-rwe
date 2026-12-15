@@ -1,6 +1,6 @@
 # ADR-003: Local runtime pinned for AWS Glue parity
 
-- Status: Accepted (2026-12-02); AWS target confirmed by ADR-008 AW-9 (2026-12-05): Glue 5.1
+- Status: Accepted (2026-12-02); AWS target confirmed by ADR-008 AW-9 (2026-12-05): Glue 5.1; PySpark patch update 2026-12-15 (below)
 - Deciders: project owner
 
 ## Context
@@ -92,3 +92,14 @@ compose service `hades`, profile `hades`, used headless with `Rscript`):
 | Check | The build stops unless DQD is 2.9.1 from that commit; every R script stops unless DatabaseConnector 7.0.0, Achilles 1.7.2 and DQD 2.9.1 are loaded (`ohdsi/common.R`) | The runtime of the evidence is the runtime in the repository |
 
 `scripts/image_pins.py check` lists the new base under `FROM` (pinned) and the built image under `INFO`.
+
+## Update 2026-12-15: PySpark 3.5.8 in the image (security patch)
+
+| Item | Value |
+| --- | --- |
+| Change | `docker/spark/requirements-spark.txt`: `pyspark` 3.5.6 → 3.5.8; image tag `omop-spark:3.5.8-py3.11`; CI image check and `scripts/spark_smoke_test.py` expect 3.5.8 |
+| Why | Dependabot alert GHSA-9437-39hj-3c93 / PYSEC-2026-3966 (CVE-2026-32773, medium): stored cross-site scripting in the Spark History Server, fixed in 3.5.8. Until now it was ignored in `pip-audit` because the project never runs the History Server and sets `spark.ui.enabled=false`; patching removes the ignore entirely |
+| Parity with Glue | AWS Glue 5.1 runs Spark 3.5.6. The image is now one patch release ahead on the same 3.5 line (Scala 2.12, Python 3.11, Java 17 unchanged). Patch releases carry fixes only; one listed in the Dependabot PR can change results: SPARK-54750, `ROUND` returned NULL for some Decimal values and now returns the rounded value |
+| Recorded test | CI on the Dependabot branch (run 13, 2026-12-14) installed pyspark 3.5.8 and passed all 287 unit and PostgreSQL integration tests, including the golden and reconciliation tests; `pip-audit` found no known vulnerabilities. The only failure was the image check that pinned 3.5.6, which this change updates |
+| Still to do on the project machine | Rebuild the image (`docker compose -f docker/compose.yaml --profile spark build spark`), run `scripts/spark_smoke_test.py` (rewrites `docs/evidence/spark_smoke_test.md`) and `scripts/image_pins.py check`, and commit the evidence. Earlier evidence files record the 3.5.6 runs and stay as they are |
+| Revisit | When the AWS target moves off Glue 5.1 (ADR-008 AW-9); if Glue 5.1 ever adopts a 3.5 release above 3.5.8, follow it |
