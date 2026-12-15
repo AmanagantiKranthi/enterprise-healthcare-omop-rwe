@@ -42,6 +42,7 @@ A bucket is emptied on destroy only if `force_destroy` is already true **in the 
 destroy alone is not enough. So first an in-place update of the six buckets, then the destroy.
 
 ```powershell
+if (-not (terraform state list)) { throw "The state is empty: the stack is already destroyed. Do not run step 3." }
 terraform plan -var "force_destroy_buckets=true" -no-color -out force.tfplan | Select-String -Pattern '^\s+# |^Plan:'
 terraform apply -no-color force.tfplan
 terraform plan -destroy -var "force_destroy_buckets=true" -no-color -out destroy.tfplan | Select-String -Pattern '^Plan:'
@@ -52,6 +53,10 @@ Checks: the first plan updates only the six buckets in place (`Plan: 0 to add, 6
 destroy plan reads `Plan: 0 to add, 0 to change, 69 to destroy.` (or the number of resources in the state, nothing
 outside the stack). Expected at the end: `Destroy complete! Resources: 69 destroyed.` The two KMS keys enter their
 7-day deletion window (not charged); the Redshift admin secret goes with the namespace.
+
+Run step 3 once. On an empty state the first plan adds the whole stack instead (`Plan: 69 to add`), and applying it
+creates the stack again: on 2026-12-15 that happened twice before this guard was added, and each time the stack had
+to be destroyed again (ADR-008, consequences).
 
 ## 4. Outside Terraform
 

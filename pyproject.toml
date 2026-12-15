@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "omop-lakehouse"
-version = "0.1.0"
+version = "1.0.0"
 description = "Enterprise Healthcare Lakehouse: OMOP CDM v5.4 and Real-World Evidence platform (portfolio project)"
 readme = "README.md"
 license = "Apache-2.0"
