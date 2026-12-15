@@ -22,7 +22,7 @@ settings (Windows PowerShell, repository root, Docker Desktop running).
 | Coverage, `src/omop_lakehouse` | at least 88% | measured 88.63% (2,923 of 3,298 statements), 2026-12-13 on commit `4e33673`, all 257 tests including PostgreSQL; floor = the measured value rounded down. With the orchestration package and its tests (ADR-010): 90.08% (3,458 of 3,839), 2026-12-14; the floor was not raised (a change of a gate is its own decision) |
 | Coverage, `scripts/` | at least 22% | measured 22.34% (957 of 4,284 statements; 21 of 34 scripts have no test), same run. 2026-12-14 with the TASK 03 changes: 22.38% (959 of 4,286) |
 | mypy baseline | 12 modules listed in `pyproject.toml` | 39 errors in these modules when mypy was added (23 are `DataFrame.first()` typed `Row \| None`); none is a known bug. `ignore_errors` suppresses their errors completely: they are not reported, and a new error in one of these modules goes undetected until the module leaves the list. Every other module, and every new one, must pass |
-| pip-audit ignore | `PYSEC-2026-3966` only | CVE-2026-32773, cross-site scripting in the Spark History Server, CVSS 6.1, fixed in pyspark 3.5.8. pyspark stays at 3.5.6 to match AWS Glue 5.1; the project never runs the History Server and sets `spark.ui.enabled=false` (`common/spark.py`). Review when the Glue runtime changes |
+| pip-audit ignore | None | Until 2026-12-15 `PYSEC-2026-3966` (CVE-2026-32773, Spark History Server XSS) was ignored to keep pyspark at Glue 5.1's 3.5.6; the image now uses pyspark 3.5.8, which fixes it (ADR-003, update 2026-12-15) |
 
 Rules for changing a gate: raise a coverage floor only from a measured run; remove a module from the mypy baseline in
 the change that fixes its errors; never add a pip-audit ignore without the advisory, the reason it does not apply and
@@ -78,7 +78,7 @@ docker compose -f docker/compose.yaml --profile spark run --rm spark python3.11 
 Dependency audit (host `.venv`; pip-audit resolves the pinned files itself):
 
 ```powershell
-.\.venv\Scripts\python.exe -m pip_audit --progress-spinner off -r requirements.txt -r requirements-dev.txt -r docker/spark/requirements-spark.txt --ignore-vuln PYSEC-2026-3966
+.\.venv\Scripts\python.exe -m pip_audit --progress-spinner off -r requirements.txt -r requirements-dev.txt -r docker/spark/requirements-spark.txt
 ```
 
 All tests with the PostgreSQL integration tests, then the two coverage gates (Spark container, database `omop_test`;

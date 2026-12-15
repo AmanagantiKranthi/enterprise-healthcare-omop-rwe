@@ -47,7 +47,7 @@ flowchart LR
   O -. same code .-> AWS[AWS: S3 + KMS, Glue 5.1,<br/>Redshift Serverless,<br/>CloudTrail, alerts, Terraform]
 ```
 
-Local first (Docker: PostgreSQL 16, Spark 3.5.6 container, OHDSI HADES, WebAPI/ATLAS), then the same pipeline on
+Local first (Docker: PostgreSQL 16, Spark 3.5 container, OHDSI HADES, WebAPI/ATLAS), then the same pipeline on
 AWS (ADR-008). The full component list and evidence for each part are in the table below.
 
 ## Repository layout
@@ -88,7 +88,7 @@ AWS (ADR-008). The full component list and evidence for each part are in the tab
 | Open-dataset download with SHA-256 verification | Yes | Yes: 6 sources, 0 checksum mismatches (CMS publishes no checksums: Sample 1 pinned on first download, then re-verified) | Yes | — | `scripts/fetch_sources.py`, `config/sources/source_registry.yaml` |
 | Source validation and row counts | Yes | Yes: 8 of 8 reference counts match | Yes | — | `docs/evidence/source_row_counts.md` |
 | MIMIC raw demo vs OHDSI OMOP demo patient overlap | Yes | Yes: 100 / 100 / 100 identical | Yes | — | `docs/evidence/mimic_patient_overlap.md` |
-| Spark runtime in Docker (Python 3.11, Spark 3.5.6, Java 17; Glue 5.1 versions) | Yes | Yes: smoke test 5/5 | Yes | — | `docker/spark/Dockerfile`, `docs/evidence/spark_smoke_test.md`, ADR-003 |
+| Spark runtime in Docker (Python 3.11, Spark 3.5, Java 17; Glue 5.1 line: image PySpark 3.5.8, Glue 3.5.6) | Yes | Yes: smoke test 5/5 on 3.5.6; 287 CI tests on 3.5.8 (local smoke test re-run pending) | Yes | — | `docker/spark/Dockerfile`, `docs/evidence/spark_smoke_test.md`, ADR-003 |
 | Container images pinned by digest (PostgreSQL, Spark base images) | Yes | Yes: pin gate PASS; running database container on the pinned image | Yes | — | `scripts/image_pins.py`, `docs/evidence/image_pins.md`, ADR-003 |
 | ETL framework `src/omop_lakehouse` (Spark session with UTC/ANSI settings, run id + JSON logs + run manifest, spec loader, spec-driven lookups, JDBC from environment) | Yes | Yes: 38 unit tests pass in the Spark container (`python3.11 -m pytest`), including every lookup value of the MIMIC specs; whole suite 98 tests: 97 pass, 1 PostgreSQL test skipped unless `OMOP_TEST_PG=1` | Yes | — | `src/omop_lakehouse/`, `tests/unit/` |
 | Bronze layer: MIMIC-IV Demo landing CSV → Parquet (text as received + ingestion columns; SHA-256 ledger for idempotent, file-level change capture) | Yes | Yes: 31/31 files, 1,398,500 rows = Week 1 counts, SHA-256 = download manifest; rerun skipped 31/31; 10 bronze unit tests | Yes | — | `src/omop_lakehouse/ingestion/bronze.py`, `config/lakehouse/bronze.yaml`, `docs/evidence/bronze_mimic_iv_demo.md` |
