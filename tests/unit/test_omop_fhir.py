@@ -9,7 +9,7 @@ import shutil
 from datetime import date
 
 import pytest
-from omop_fixture import VOCAB_TABLES, silver_frames
+from omop_fixture import VOCAB_TABLES, silver_frames, write_snapshot
 from pyspark.sql import functions as F
 
 from omop_lakehouse.common.paths import repo_root
@@ -101,6 +101,7 @@ def repo(spark, tmp_path_factory, frames):
             frames[table].coalesce(1).write.parquet(str(path))
             (path / "_lineage.json").write_text(json.dumps({"silver_run_id": "S1", "silver_rows": frames[table].count(),
                                                             "fingerprint": f"fp-{table}"}))
+        write_snapshot(root, SOURCE)
         vocab = root / "data" / "silver" / "vocab"
         for table in VOCAB_TABLES:
             frames[table].coalesce(1).write.parquet(str(vocab / table))

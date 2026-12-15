@@ -11,6 +11,7 @@ from datetime import date
 
 import pytest
 import yaml
+from omop_fixture import write_snapshot
 
 from omop_lakehouse.common.paths import repo_root
 from omop_lakehouse.common.runlog import RunContext
@@ -84,6 +85,7 @@ def write_repo(spark, root, data):
         df.write.mode("overwrite").parquet(str(path))
         (path / "_lineage.json").write_text(json.dumps({"silver_run_id": "t", "silver_rows": len(rows),
                                                         "fingerprint": "f"}))
+    write_snapshot(root, SOURCE)
 
 
 @pytest.fixture

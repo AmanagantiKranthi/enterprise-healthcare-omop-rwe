@@ -110,7 +110,18 @@ jobs:
           echo "cab1cd67cfa25c25de4348e532298028288a877ba01c77d1619fe45416193387  $jar" | sha256sum -c -
           echo "OMOP_JDBC_JAR=$jar" >> "$GITHUB_ENV"
 
-      - name: Tests (unit and PostgreSQL integration) with coverage
+      # Tests marked `delta` need these jars; without OMOP_DELTA_JARS they fail in CI (tests/conftest.py).
+      - name: Delta Lake 3.3.2 jars (the jars and SHA-256 of docker/spark/Dockerfile)
+        run: |
+          base=https://repo1.maven.org/maven2/io/delta
+          core="$RUNNER_TEMP/delta-spark_2.12-3.3.2.jar"
+          storage="$RUNNER_TEMP/delta-storage-3.3.2.jar"
+          curl -fsSL -o "$core" "$base/delta-spark_2.12/3.3.2/delta-spark_2.12-3.3.2.jar"
+          curl -fsSL -o "$storage" "$base/delta-storage/3.3.2/delta-storage-3.3.2.jar"
+          printf '%s  %s\n' 4e92085d5d794cf949c50bb665b91384857cad58680c2d0bfc9c7ad353e98e85 "$core" c096975a2ca97ccc9b4005aa5cce16c9ac3903139d340da6665b66ace67d7c36 "$storage" | sha256sum -c -
+          echo "OMOP_DELTA_JARS=$core,$storage" >> "$GITHUB_ENV"
+
+      - name: Tests (unit, PostgreSQL integration, Delta Lake) with coverage
         run: python -m pytest -q tests/unit --cov --cov-report= --junitxml=reports/junit.xml
 
       - name: Coverage gates (floors from the measured baseline, docs/runbooks/ci_local_checks.md)
@@ -162,15 +173,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Build the Spark image (base images by digest, pgJDBC by SHA-256)
+      - name: Build the Spark image (base images by digest, pgJDBC and Delta Lake jars by SHA-256)
         run: docker build -f docker/spark/Dockerfile -t omop-spark:ci .
 
-      - name: Check the image (Python 3.11, PySpark 3.5.8, Java 17, the JDBC jar)
+      - name: Check the image (Python 3.11, PySpark 3.5.8, Java 17, the JDBC and Delta Lake jars)
         run: |
           docker run --rm omop-spark:ci python3.11 -c "import os, sys, pyspark; \
           assert sys.version_info[:2] == (3, 11), sys.version; \
           assert pyspark.__version__ == '3.5.8', pyspark.__version__; \
           assert os.path.isfile(os.environ['OMOP_JDBC_JAR']); \
+          assert all(os.path.isfile(j) for j in os.environ['OMOP_DELTA_JARS'].split(',')); \
           print('python', sys.version.split()[0], 'pyspark', pyspark.__version__, os.environ['OMOP_JDBC_JAR'])"
           docker run --rm omop-spark:ci sh -c 'java -version 2>&1 | tee /dev/stderr | grep -q "version \"17\."'
 

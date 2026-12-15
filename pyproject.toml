@@ -42,6 +42,9 @@ select = ["E", "F", "W", "I", "B", "UP", "S"]
 "scripts/{apply_cdm_ddl,aws_redshift,check_cms_sample,custom_mappings,load_reference_cdm,load_staging,load_vocabulary,mapping_rate,validate_mapping_specs,validate_reference_cdm,validate_vocabulary}.py" = ["S608"]
 # vocab_snapshot.py, omop/build.py, quality/reconcile.py, quality/reconcile_cms.py: same pattern (identifiers checked by jdbc.check_identifier, values quoted).
 "src/omop_lakehouse/{silver/vocab_snapshot,omop/build,quality/reconcile,quality/reconcile_cms}.py" = ["S608"]
+# silver/incremental.py: MERGE and DESCRIBE HISTORY name a lake path and columns checked by silver.build.check_config
+# (letters, digits, underscore); the values come through a temporary view.
+"src/omop_lakehouse/silver/incremental.py" = ["S608"]
 # S603: psql, docker and java are started with argument lists (no shell); arguments are validated identifiers or paths.
 "scripts/{_pg,run_whiterabbit}.py" = ["S603"]
 # image_pins.py also runs `docker` from PATH (S607): the Docker CLI is installed by Docker Desktop.
@@ -64,6 +67,7 @@ pythonpath = ["src"]
 addopts = "-ra --strict-markers"
 markers = [
     "postgres: needs a throwaway PostgreSQL 16 (OMOP_TEST_PG=1 and the POSTGRES_* variables); skipped locally without it, an error in CI (tests/conftest.py)",
+    "delta: needs the Delta Lake jars (OMOP_DELTA_JARS; the omop-spark image sets it); skipped locally without them, an error in CI (tests/conftest.py)",
 ]
 
 [tool.coverage.run]

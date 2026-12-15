@@ -27,7 +27,7 @@ import yaml
 from pyspark.sql import DataFrame, SparkSession
 from pyspark.sql import functions as F
 
-from omop_lakehouse.common import jdbc, lake
+from omop_lakehouse.common import jdbc, lake, snapshot
 from omop_lakehouse.common.paths import repo_root
 from omop_lakehouse.common.runlog import RunContext, utc_now
 from omop_lakehouse.common.spark import get_spark
@@ -77,16 +77,21 @@ def silver_tables(source: str) -> tuple[str, ...]:
     return fhir_cdm.SILVER_TABLES if source in fhir_cdm.SOURCES else SILVER_TABLES
 
 
-def read_inputs(spark: SparkSession, source: str) -> tuple[dict[str, DataFrame], dict[str, Any]]:
-    frames: dict[str, DataFrame] = {}
-    lineage: dict[str, Any] = {"silver": {}}
-    for table in silver_tables(source):
-        path = lake.published("silver", source, table)
-        if path is None or not lake.exists(lake.join(path, "_lineage.json")):
-            raise BuildError(f"Silver table {table!r} not found (run omop_lakehouse.silver.build first)")
-        info = json.loads(lake.read_text(lake.join(path, "_lineage.json")))
-        lineage["silver"][table] = {k: info[k] for k in ("silver_run_id", "silver_rows", "fingerprint")}
-        frames[table] = spark.read.parquet(path)
+def read_silver(spark: SparkSession, source: str, tables: tuple[str, ...], *, silver_snapshot: str | None = None,
+                allow_snapshot_mismatch: bool = False) -> tuple[dict[str, DataFrame], dict[str, Any]]:
+    """The Silver tables of one consistent Silver snapshot (audit M2): the current one, or `silver_snapshot`."""
+    try:
+        frames, tables_lineage, info = snapshot.read(spark, source, tables, snapshot_id=silver_snapshot,
+                                                     allow_mismatch=allow_snapshot_mismatch)
+    except snapshot.SnapshotError as exc:
+        raise BuildError(str(exc)) from exc
+    return frames, {"silver": tables_lineage, "silver_snapshot": info}
+
+
+def read_inputs(spark: SparkSession, source: str, *, silver_snapshot: str | None = None,
+                allow_snapshot_mismatch: bool = False) -> tuple[dict[str, DataFrame], dict[str, Any]]:
+    frames, lineage = read_silver(spark, source, silver_tables(source), silver_snapshot=silver_snapshot,
+                                  allow_snapshot_mismatch=allow_snapshot_mismatch)
     snapshot_file = lake.join(lake.root("silver", "vocab"), "_snapshot.json")
     if not lake.exists(snapshot_file):
         raise BuildError("vocabulary snapshot not found (run omop_lakehouse.silver.vocab_snapshot first)")
@@ -340,6 +345,16 @@ def pct(part: int, whole: int) -> str:
     return f"{part / whole:.2%}" if whole else "-"
 
 
+def snapshot_evidence(lineage: dict[str, Any]) -> str:
+    info = lineage.get("silver_snapshot")
+    if not info:
+        return "| Input Silver snapshot | - |"
+    if info["consistent"]:
+        return f"| Input Silver snapshot | `{info['snapshot_id']}` (consistent: every table at the version it names) |"
+    return (f"| Input Silver snapshot | `{info['snapshot_id']}` **NOT consistent, read with "
+            "--allow-snapshot-mismatch**: " + "; ".join(info["problems"]) + " |")
+
+
 def write_evidence(schema: str, run: RunContext, result: dict[str, Any]) -> Path:
     lines = [
         f"# OMOP CDM build: `{schema}`", "",
@@ -356,7 +371,7 @@ def write_evidence(schema: str, run: RunContext, result: dict[str, Any]) -> Path
     if lineage:
         silver = ", ".join(f"{t} `{v['fingerprint']}` ({v['silver_rows']:,} rows)"
                            for t, v in lineage["silver"].items())
-        lines += [f"| Input Silver | {silver} |",
+        lines += [f"| Input Silver | {silver} |", snapshot_evidence(lineage),
                   f"| Input vocabulary | {lineage['vocabulary']['release']} (snapshot run "
                   f"`{lineage['vocabulary']['snapshot_run_id']}`) |"]
     lines += [f"| Output | `data/omop/{schema}/<table>/` (Parquet + `_lineage.json`)"
@@ -437,15 +452,17 @@ def event_evidence(e: dict[str, Any]) -> list[str]:
     return lines
 
 
-def run_build(spark: SparkSession, source: str, *, skip_database: bool = False,
-              run: RunContext | None = None) -> tuple[str, dict[str, Any], RunContext]:
+def run_build(spark: SparkSession, source: str, *, skip_database: bool = False, run: RunContext | None = None,
+              silver_snapshot: str | None = None,
+              allow_snapshot_mismatch: bool = False) -> tuple[str, dict[str, Any], RunContext]:
     run = run or RunContext(f"omop_{source}")
     result: dict[str, Any] = {"status": "FAIL", "skip_database": skip_database}
     schema = "-"
     tables: dict[str, DataFrame] = {}
     try:
         with run.step("inputs") as record:
-            inputs, lineage = read_inputs(spark, source)
+            inputs, lineage = read_inputs(spark, source, silver_snapshot=silver_snapshot,
+                                          allow_snapshot_mismatch=allow_snapshot_mismatch)
             result["lineage"] = lineage
             record["outputs"] = lineage
         with run.step("transforms") as record:
@@ -485,13 +502,22 @@ def run_build(spark: SparkSession, source: str, *, skip_database: bool = False,
     return schema, result, run
 
 
+def add_snapshot_options(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--silver-snapshot", help="Silver snapshot id to build from (default: the current one)")
+    parser.add_argument("--allow-snapshot-mismatch", action="store_true",
+                        help="build even if the Silver tables do not match the snapshot (reported in the evidence)")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Build the OMOP CDM tables from Silver and the vocabulary snapshot.")
     parser.add_argument("--source", required=True)
     parser.add_argument("--skip-database", action="store_true", help="write Parquet only, do not load PostgreSQL")
+    add_snapshot_options(parser)
     args = parser.parse_args(argv)
     spark = get_spark(f"omop_{args.source}", jdbc=not args.skip_database)
-    schema, result, run = run_build(spark, args.source, skip_database=args.skip_database)
+    schema, result, run = run_build(spark, args.source, skip_database=args.skip_database,
+                                    silver_snapshot=args.silver_snapshot,
+                                    allow_snapshot_mismatch=args.allow_snapshot_mismatch)
     for g in result.get("gates", []):
         if not g["ok"]:
             print(f"FAIL  gate  {g['table']:<21} {g['check']}: {g['value']:,}")

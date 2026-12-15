@@ -31,7 +31,15 @@ from omop_lakehouse.common.runlog import RunContext, utc_now
 from omop_lakehouse.common.spark import get_spark
 from omop_lakehouse.common.specs import load_spec
 from omop_lakehouse.omop import cdm_ddl, claims, transforms
-from omop_lakehouse.omop.build import BuildError, fingerprint, load_database, pct
+from omop_lakehouse.omop.build import (
+    BuildError,
+    add_snapshot_options,
+    fingerprint,
+    load_database,
+    pct,
+    read_silver,
+    snapshot_evidence,
+)
 
 SPEC_SOURCE = "cms_desynpuf_sample1"
 TABLES = ("cdm_source", "location", "care_site", "provider", "person", "observation_period", "visit_occurrence",
@@ -88,16 +96,10 @@ DQD_ZERO = {"condition_occurrence": ("condition_concept_id", 5, "condition_sourc
 PERSISTENCE_DAYS = 30
 
 
-def read_inputs(spark: SparkSession, source: str) -> tuple[dict[str, DataFrame], dict[str, Any]]:
-    frames: dict[str, DataFrame] = {}
-    lineage: dict[str, Any] = {"silver": {}}
-    for table in SILVER_TABLES:
-        path = lake.published("silver", source, table)
-        if path is None or not lake.exists(lake.join(path, "_lineage.json")):
-            raise BuildError(f"Silver table {table!r} of {source} not found (run omop_lakehouse.silver.build)")
-        info = json.loads(lake.read_text(lake.join(path, "_lineage.json")))
-        lineage["silver"][table] = {k: info[k] for k in ("silver_run_id", "silver_rows", "fingerprint")}
-        frames[table] = spark.read.parquet(path)
+def read_inputs(spark: SparkSession, source: str, *, silver_snapshot: str | None = None,
+                allow_snapshot_mismatch: bool = False) -> tuple[dict[str, DataFrame], dict[str, Any]]:
+    frames, lineage = read_silver(spark, source, SILVER_TABLES, silver_snapshot=silver_snapshot,
+                                  allow_snapshot_mismatch=allow_snapshot_mismatch)
     snapshot_file = lake.join(lake.root("silver", "vocab"), "_snapshot.json")
     if not lake.exists(snapshot_file):
         raise BuildError("vocabulary snapshot not found (run omop_lakehouse.silver.vocab_snapshot first)")
@@ -324,7 +326,8 @@ def publish_all(schema: str, tables: dict[str, Any], maps: dict[str, Any], run_i
 
 
 def run_build(spark: SparkSession, source: str, schema: str | None = None, *, skip_database: bool = False,
-              run: RunContext | None = None) -> tuple[str, dict[str, Any], RunContext]:
+              run: RunContext | None = None, silver_snapshot: str | None = None,
+              allow_snapshot_mismatch: bool = False) -> tuple[str, dict[str, Any], RunContext]:
     run = run or RunContext(f"omop_claims_{source}")
     ddl_schema = load_spec(SPEC_SOURCE, "person")["target"]["schema"]
     schema = schema or ddl_schema
@@ -332,7 +335,8 @@ def run_build(spark: SparkSession, source: str, schema: str | None = None, *, sk
     work = lake.work("omop", schema, run.run_id)
     try:
         with run.step("inputs") as record:
-            inputs, lineage = read_inputs(spark, source)
+            inputs, lineage = read_inputs(spark, source, silver_snapshot=silver_snapshot,
+                                          allow_snapshot_mismatch=allow_snapshot_mismatch)
             result["lineage"] = lineage
             record["outputs"] = lineage
         with run.step("transforms") as record:
@@ -391,7 +395,8 @@ def write_evidence(schema: str, run: RunContext, result: dict[str, Any]) -> Path
     if lineage:
         silver = ", ".join(f"{t} `{v['fingerprint']}` ({v['silver_rows']:,} rows)"
                            for t, v in lineage["silver"].items())
-        lines += [f"| Input Silver | {silver} |", f"| Input vocabulary | {lineage['vocabulary']['release']} "
+        lines += [f"| Input Silver | {silver} |", snapshot_evidence(lineage),
+                  f"| Input vocabulary | {lineage['vocabulary']['release']} "
                   f"(snapshot run `{lineage['vocabulary']['snapshot_run_id']}`) |"]
     lines += [f"| Output | `data/omop/{schema}/<table>/` and key maps `data/omop/{schema}/_keymaps/`"
               f"{'' if result.get('skip_database') else f'; PostgreSQL `{schema}`'} |", ""]
@@ -455,9 +460,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--source", required=True, help="Silver source: cms_desynpuf_sample1 or etl_cms_de0")
     parser.add_argument("--schema", help="output schema (default: the specs' target, cdm_synpuf)")
     parser.add_argument("--skip-database", action="store_true", help="write Parquet only, do not load PostgreSQL")
+    add_snapshot_options(parser)
     args = parser.parse_args(argv)
     spark = get_spark(f"omop_claims_{args.source}", jdbc=not args.skip_database)
-    schema, result, run = run_build(spark, args.source, args.schema, skip_database=args.skip_database)
+    schema, result, run = run_build(spark, args.source, args.schema, skip_database=args.skip_database,
+                                    silver_snapshot=args.silver_snapshot,
+                                    allow_snapshot_mismatch=args.allow_snapshot_mismatch)
     for g in result.get("gates", []):
         if not g["ok"]:
             print(f"FAIL  gate  {g['table']:<21} {g['check']}: {g['value']:,}")

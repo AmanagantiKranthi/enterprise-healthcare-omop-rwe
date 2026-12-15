@@ -37,18 +37,49 @@ BASE_CONF = {
 }
 
 
+# Delta Lake 3.3.2 (ADR-011), the version AWS Glue 5.1 ships: jars pinned in the image (env OMOP_DELTA_JARS, comma
+# separated). When set, every session can read and write Delta tables; Parquet reads and writes are unchanged.
+# The transaction log is replayed with 50 partitions by default; the project's tables have short logs.
+DELTA_CONF = {
+    "spark.sql.extensions": "io.delta.sql.DeltaSparkSessionExtension",
+    "spark.sql.catalog.spark_catalog": "org.apache.spark.sql.delta.catalog.DeltaCatalog",
+    "spark.databricks.delta.snapshotPartitions": "8",
+}
+
+
+def delta_jars() -> list[str]:
+    """The Delta Lake jars of OMOP_DELTA_JARS; [] when unset; an error when a listed jar is missing."""
+    jars = [j for j in os.environ.get("OMOP_DELTA_JARS", "").split(",") if j]
+    missing = [j for j in jars if not os.path.isfile(j)]
+    if missing:
+        raise RuntimeError(f"Delta Lake jars not found: {missing} (OMOP_DELTA_JARS)")
+    return jars
+
+
+def delta_enabled(spark: SparkSession) -> bool:
+    return spark.conf.get("spark.sql.extensions", "") == DELTA_CONF["spark.sql.extensions"]
+
+
 def get_spark(app_name: str, *, master: str | None = None, jdbc: bool = False,
               extra_conf: dict[str, str] | None = None) -> SparkSession:
-    """Create or reuse the session. `jdbc=True` adds the pgJDBC jar the image pins (env OMOP_JDBC_JAR)."""
+    """Create or reuse the session. `jdbc=True` adds the pgJDBC jar the image pins (env OMOP_JDBC_JAR); the Delta
+    Lake jars of OMOP_DELTA_JARS are added when set."""
     builder = SparkSession.builder.appName(app_name).master(master or os.environ.get("SPARK_MASTER", "local[*]"))
     conf = {**BASE_CONF, "spark.driver.memory": os.environ.get("SPARK_DRIVER_MEMORY", "3g")}
     if os.environ.get("SPARK_SHUFFLE_PARTITIONS"):      # large sources (Phase C claims): smaller shuffle blocks
         conf["spark.sql.shuffle.partitions"] = os.environ["SPARK_SHUFFLE_PARTITIONS"]
+    jars = []
     if jdbc:
         jar = os.environ.get("OMOP_JDBC_JAR")
         if not jar or not os.path.isfile(jar):
             raise RuntimeError(f"JDBC jar not found (OMOP_JDBC_JAR={jar!r}); run inside the omop-spark container")
-        conf["spark.jars"] = jar
+        jars.append(jar)
+    delta = delta_jars()
+    if delta:
+        jars += delta
+        conf.update(DELTA_CONF)
+    if jars:
+        conf["spark.jars"] = ",".join(jars)
     conf.update(extra_conf or {})
     for key, value in conf.items():
         builder = builder.config(key, value)

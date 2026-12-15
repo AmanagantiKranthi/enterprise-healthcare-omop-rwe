@@ -10,16 +10,16 @@ settings (Windows PowerShell, repository root, Docker Desktop running).
 | `lint-type-audit` | mypy 2.4.1 | `pyproject.toml` `[tool.mypy]` (default rules, not `--strict`) | any error outside the baseline list |
 | `lint-type-audit` | pip-audit 2.10.1 on the three requirement files | no ignored advisory (see below) | any known vulnerability |
 | `lint-type-audit`, `tests` | `pip install --no-deps -e .` and `pip check` | `pyproject.toml` `[build-system]`, `[project]` | the package does not build or a declared dependency is missing |
-| `tests` | all tests in `tests/unit`, including the 2 PostgreSQL integration tests, on a PostgreSQL 16 service | `OMOP_TEST_PG=1`; marker `postgres` | any test fails; a `postgres` test without `OMOP_TEST_PG=1` is an error in CI (`tests/conftest.py`) |
+| `tests` | all tests in `tests/unit`, including the 2 PostgreSQL integration tests, on a PostgreSQL 16 service, and the 10 Delta Lake tests (incremental Silver, ADR-011) with the Delta Lake 3.3.2 jars, downloaded and checked against the SHA-256 of `docker/spark/Dockerfile` | `OMOP_TEST_PG=1`, marker `postgres`; `OMOP_DELTA_JARS`, marker `delta` | any test fails; a `postgres` test without `OMOP_TEST_PG=1`, or a `delta` test without `OMOP_DELTA_JARS`, is an error in CI (`tests/conftest.py`) |
 | `tests` | line coverage | `[tool.coverage.run]`; two floors | package below 93%, scripts below 22% |
 | `terraform` | `terraform fmt -check`, `terraform validate` (Terraform 1.17.2) | no backend, no AWS credentials, providers from `.terraform.lock.hcl` | formatting differs or the configuration is invalid |
-| `docker` | Spark image build, version checks, spec tests and mypy inside the image; HADES Dockerfile build checks | `docker/spark/Dockerfile`, `docker/hades/Dockerfile` | the build or a check fails |
+| `docker` | Spark image build (pgJDBC and Delta Lake jars pinned by SHA-256), version checks, spec tests and mypy inside the image; HADES Dockerfile build checks | `docker/spark/Dockerfile`, `docker/hades/Dockerfile` | the build or a check fails |
 
 ## Gates and why they have these values
 
 | Gate | Value | Basis |
 | --- | --- | --- |
-| Coverage, `src/omop_lakehouse` | at least 93% | measured 93.02% (3,571 of 3,839 statements), 2026-12-15 on commit `af19606` (PR #3: end-to-end tests of the golden test and the claims build `main()`), all 292 tests including PostgreSQL; floor = the measured value rounded down. Earlier: 88.63% (2,923 of 3,298), 2026-12-13 on `4e33673`, 257 tests, floor 88%; 90.08% (3,458 of 3,839) with the orchestration package (ADR-010), 2026-12-14, floor not raised |
+| Coverage, `src/omop_lakehouse` | at least 93% | measured 93.16% (4,003 of 4,297 statements), 2026-12-15 on commit `4d3838b` (PR #4: the Silver snapshot and incremental Delta Lake commits merged with `main`), all 323 tests including PostgreSQL and Delta Lake; floor = the measured value rounded down. Earlier: 93.02% (3,571 of 3,839), 2026-12-15 on `af19606` (PR #3: end-to-end tests of the golden test and the claims build `main()`), 292 tests, floor raised to 93%; 88.63% (2,923 of 3,298), 2026-12-13 on `4e33673`, 257 tests, floor 88%; 90.08% (3,458 of 3,839) with the orchestration package (ADR-010), 2026-12-14, floor not raised |
 | Coverage, `scripts/` | at least 22% | measured 22.34% (957 of 4,284 statements; 21 of 34 scripts have no test), same run. 2026-12-14 with the TASK 03 changes: 22.38% (959 of 4,286) |
 | mypy baseline | 12 modules listed in `pyproject.toml` | 39 errors in these modules when mypy was added (23 are `DataFrame.first()` typed `Row \| None`); none is a known bug. `ignore_errors` suppresses their errors completely: they are not reported, and a new error in one of these modules goes undetected until the module leaves the list. Every other module, and every new one, must pass |
 | pip-audit ignore | None | Until 2026-12-15 `PYSEC-2026-3966` (CVE-2026-32773, Spark History Server XSS) was ignored to keep pyspark at Glue 5.1's 3.5.6; the image now uses pyspark 3.5.8, which fixes it (ADR-003, update 2026-12-15) |
@@ -35,7 +35,8 @@ in `omop/transforms.py`) is not traced.
 ## One-time local setup
 
 1. Rebuild the Spark image (it now also contains pytest-cov, mypy and types-PyYAML, pinned in
-   `docker/spark/requirements-spark.txt`):
+   `docker/spark/requirements-spark.txt`, and the Delta Lake 3.3.2 jars, downloaded from Maven Central during the
+   build and checked against their SHA-256; the image sets `OMOP_DELTA_JARS`):
 
    ```powershell
    docker compose -f docker/compose.yaml --profile spark build spark
@@ -88,11 +89,12 @@ about 15 minutes):
 docker compose -f docker/compose.yaml --profile spark run --rm -e OMOP_TEST_PG=1 -e POSTGRES_DB=omop_test spark sh -c "python3.11 -m pytest -q tests/unit --cov --cov-report= && python3.11 -m coverage report --include='src/omop_lakehouse/*' --precision=2 --fail-under=93 && python3.11 -m coverage report --include='scripts/*' --precision=2 --fail-under=22 --format=total"
 ```
 
-Expected: 292 passed, 0 skipped, and both gates pass. The image includes duckdb and dagster (pinned as in
+Expected: 323 passed, 0 skipped, and both gates pass. The image includes duckdb and dagster (pinned as in
 `requirements.txt`; rebuild the image after a change of `docker/spark/requirements-spark.txt`) so that the two
 `validate_sources` tests and the orchestration tests run as in CI; without them the scripts coverage falls to about 20.4%, below
 its floor. Without `OMOP_TEST_PG=1` the two `postgres` tests are skipped locally (and the package coverage is lower
-than the gate, because the database code paths do not run).
+than the gate, because the database code paths do not run). The image sets `OMOP_DELTA_JARS`; in an image built before
+TASK 04 (or the host `.venv`) the 10 `delta` tests are skipped.
 
 Terraform (Terraform 1.17.2 on the host; `-backend=false` uses no state and no AWS credentials, and keeps an existing
 backend initialisation untouched):

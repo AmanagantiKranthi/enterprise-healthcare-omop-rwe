@@ -50,3 +50,5 @@ Appended by `scripts/apply_cdm_ddl.py`. Times are UTC.
 | 2026-12-14T06:43:10+00:00 | primary_keys | cdm_mimic | skipped | 23 | 0.00 | all 23 objects exist |
 | 2026-12-14T06:43:10+00:00 | indices | cdm_mimic | skipped | 71 | 0.00 | all 49 objects exist |
 | 2026-12-14T06:43:10+00:00 | foreign_keys | cdm_mimic | skipped | 156 | 0.00 | all 156 objects exist |
+| 2026-12-14T11:32:08+00:00 | schemas | all | ran | 30 | 0.14 | 15 schemas present |
+| 2026-12-14T11:32:08+00:00 | tables | cdm_mimic | skipped | 29 | 0.00 | all 29 objects exist |

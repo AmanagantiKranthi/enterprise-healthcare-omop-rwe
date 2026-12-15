@@ -76,6 +76,22 @@ def test_failed_gate_publishes_nothing(spark, repo, silver, write_silver):
     assert not (repo / "data" / "omop").exists()
 
 
+def test_build_reads_one_silver_snapshot_and_rejects_a_mismatch(spark, repo):
+    """M2: the CDM is built from the tables of one Silver snapshot; a published table that the snapshot does not
+    name stops the build, unless the override is given (and then the evidence says so)."""
+    lineage = repo / "data" / "silver" / "mimic_iv_demo" / "labevents" / "_lineage.json"
+    lineage.write_text(json.dumps({**json.loads(lineage.read_text()), "silver_run_id": "S2"}))
+    _, result, _ = run(spark, repo)
+    assert result["status"] == "FAIL" and "labevents: the published table is run S2" in result["note"]
+    assert not (repo / "data" / "omop").exists()
+    schema, result, ctx = run(spark, repo, allow_snapshot_mismatch=True)
+    assert result["status"] == "PASS", result.get("note")
+    info = result["lineage"]["silver_snapshot"]
+    assert (info["snapshot_id"], info["consistent"]) == ("SNAP1", False)
+    text = build.write_evidence(schema, ctx, result).read_text(encoding="utf-8")
+    assert "| Input Silver snapshot | `SNAP1` **NOT consistent, read with --allow-snapshot-mismatch**" in text
+
+
 def test_missing_inputs_fail_clearly(spark, repo):
     shutil.rmtree(repo / "data" / "silver" / "vocab")
     _, result, _ = run(spark, repo)
@@ -86,6 +102,7 @@ def test_evidence_counts_only(spark, repo):
     schema, result, ctx = run(spark, repo)
     text = build.write_evidence(schema, ctx, result).read_text(encoding="utf-8")
     assert "**PASS**" in text and "| condition_occurrence | 6 | - |" in text
+    assert "| Input Silver snapshot | `SNAP1` (consistent: every table at the version it names) |" in text
     assert "| Identity: 6 + 2 − 2 = 6 | = source |" in text
     assert "| prescriptions | 7 | 0 | 1 | 9 | 0 | 0 | 0 |" in text and "Not written: Device 1, Episode 0." in text
     assert "| measurement | 4 | 1 (25.00%) | 5% | 4 (100.00%) | 10% |" in text

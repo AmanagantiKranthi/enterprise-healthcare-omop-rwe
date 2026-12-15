@@ -27,12 +27,13 @@ The state lives in the `tfstate` bucket, which the stack itself deletes. Move it
 
 ```powershell
 Set-Location infra\terraform\envs\dev
-Set-Content -Path backend_override.tf -Value 'terraform { backend "local" {} }' -Encoding ascii
+Set-Content -Path backend_override.tf -Value @('terraform {', '  backend "local" {}', '}') -Encoding ascii
 terraform init -migrate-state -force-copy
 terraform plan -no-color | Select-String -Pattern 'No changes|Plan:'
 ```
 
 Check: `Successfully configured the backend "local"`, a `terraform.tfstate` file in the folder, and `No changes.`
+The file needs three lines: Terraform rejects a nested block written on one line (`Argument definition required`).
 `backend_override.tf` is git-ignored (`*_override.tf`); delete it after the teardown.
 
 ## 3. Destroy

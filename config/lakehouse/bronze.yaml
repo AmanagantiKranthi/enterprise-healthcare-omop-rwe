@@ -10,6 +10,10 @@
 # - Chain of custody: the file's SHA-256 must equal the download manifest, and the rows written must equal the
 #   row count recorded by scripts/validate_sources.py (Week 1). A failed batch is removed and not put in the ledger.
 # - format: csv (default) or ndjson. ndjson keeps each FHIR resource as its raw JSON text, see mimic_iv_fhir_demo.
+# - deliveries: <folder under landing> (csv only, in place of files/manifest/rowcounts): a source that sends change
+#   sets. One subfolder per delivery with a delivery.json (delivery_id, extracted_at, files with table, sha256,
+#   rows); ingested in delivery_id order, one batch per file (_run_id=<run id>-<delivery id>), extracted_at kept in
+#   the ledger for incremental Silver tables (ADR-011). See the docstring of bronze.py.
 
 sources:
   mimic_iv_demo:

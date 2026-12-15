@@ -396,3 +396,106 @@ def test_line_numbers_follow_file_order_when_a_plain_file_is_split(spark, tmp_pa
     finally:
         spark.conf.set("spark.sql.files.maxPartitionBytes", previous)
     assert got == {i: f'{{"resourceType": "Patient", "id": "p{i}"}}' for i in range(1, 2001)}
+
+
+DELIVERY_CONFIG = """
+sources:
+  inc:
+    landing: data/landing/inc
+    deliveries: deliveries
+    csv: {header: true, multiLine: true, quote: '"', escape: '"', encoding: UTF-8, mode: FAILFAST}
+"""
+
+
+def deliver(repo: Path, delivery_id: str, extracted_at: str, files: dict[str, str], **override) -> None:
+    """A delivery folder: one plain CSV per table and a delivery.json with their SHA-256 and row counts."""
+    folder = repo / "data" / "landing" / "inc" / "deliveries" / delivery_id
+    folder.mkdir(parents=True)
+    entries = []
+    for table, text in files.items():
+        (folder / f"{table}.csv").write_text(text, encoding="utf-8", newline="")
+        entries.append({"path": f"{table}.csv", "table": table, "rows": text.count("\n") - 1,
+                        "sha256": hashlib.sha256((folder / f"{table}.csv").read_bytes()).hexdigest()})
+    doc = {"delivery_id": delivery_id, "extracted_at": extracted_at, "files": entries, **override}
+    (folder / "delivery.json").write_text(json.dumps(doc), encoding="utf-8")
+
+
+@pytest.fixture
+def inc_repo(tmp_path, monkeypatch):
+    monkeypatch.setenv("OMOP_REPO_ROOT", str(tmp_path))
+    (tmp_path / "config" / "lakehouse").mkdir(parents=True)
+    (tmp_path / "config" / "lakehouse" / "bronze.yaml").write_text(DELIVERY_CONFIG, encoding="utf-8")
+    deliver(tmp_path, "D001", "2010-01-15T05:30:00+05:30", {"claims": "clm_id,amount\nC1,10\nC2,20\n",
+                                                             "members": "member_id\nM1\n"})
+    deliver(tmp_path, "D002", "2010-02-15T00:00:00Z", {"claims": "clm_id,amount\nC2,25\n"})
+    return tmp_path
+
+
+def run_inc(spark, repo):
+    ctx = RunContext("bronze_inc", log_dir=repo / "data" / "_runs")
+    results, ctx = bronze.run_bronze(spark, "inc", run=ctx)
+    ctx.finish()
+    return [(r["table"], r.get("delivery_id"), r["status"]) for r in results], results, ctx
+
+
+def test_deliveries_are_ingested_in_order_as_one_batch_each(spark, inc_repo):
+    statuses, _, ctx = run_inc(spark, inc_repo)
+    assert statuses == [("claims", "D001", "ingested"), ("members", "D001", "ingested"),
+                        ("claims", "D002", "ingested")]
+    ledger = bronze.read_ledger("inc")
+    assert [(e["table"], e["run_id"], e["delivery_id"], e["extracted_at"]) for e in ledger] == [
+        ("claims", f"{ctx.run_id}-D001", "D001", "2010-01-15T00:00:00Z"),
+        ("members", f"{ctx.run_id}-D001", "D001", "2010-01-15T00:00:00Z"),
+        ("claims", f"{ctx.run_id}-D002", "D002", "2010-02-15T00:00:00Z")]
+    claims = spark.read.parquet(str(inc_repo / "data" / "bronze" / "inc" / "claims"))
+    assert sorted((r["_run_id"], r["clm_id"], r["_source_file"]) for r in claims.collect()) == [
+        (f"{ctx.run_id}-D001", "C1", "deliveries/D001/claims.csv"),
+        (f"{ctx.run_id}-D001", "C2", "deliveries/D001/claims.csv"),
+        (f"{ctx.run_id}-D002", "C2", "deliveries/D002/claims.csv")]
+    again, _, _ = run_inc(spark, inc_repo)
+    assert {s for _, _, s in again} == {"skipped"}
+    deliver(inc_repo, "D003", "2010-03-15T00:00:00Z", {"claims": "clm_id,amount\nC3,30\n"})
+    later, _, ctx3 = run_inc(spark, inc_repo)
+    assert later[-1] == ("claims", "D003", "ingested") and [s for _, _, s in later[:-1]] == ["skipped"] * 3
+    assert bronze.read_ledger("inc")[-1]["run_id"] == f"{ctx3.run_id}-D003"
+    evidence = (inc_repo / "docs" / "evidence").glob("*.md")
+    assert not list(evidence)                     # written by main() only
+
+
+def test_a_failed_delivery_holds_the_later_deliveries_of_its_table(spark, inc_repo):
+    doc_path = inc_repo / "data" / "landing" / "inc" / "deliveries" / "D001" / "delivery.json"
+    doc = json.loads(doc_path.read_text())
+    doc["files"][0]["rows"] = 5
+    doc_path.write_text(json.dumps(doc))
+    statuses, results, _ = run_inc(spark, inc_repo)
+    assert statuses == [("claims", "D001", "FAIL"), ("members", "D001", "ingested"), ("claims", "D002", "FAIL")]
+    assert "delivery D001 row count 5" in results[0]["note"]
+    assert "delivery D001 of this table failed" in results[2]["note"]
+    assert [e["table"] for e in bronze.read_ledger("inc")] == ["members"]
+    assert not list((inc_repo / "data" / "bronze" / "inc" / "claims").glob("_run_id=*"))
+    path = bronze.write_evidence("inc", bronze.load_config("inc"), RunContext("bronze_inc"), results)
+    text = path.read_text()
+    assert "Delivered rows" in text and "`data/landing/inc/deliveries/<delivery id>/`" in text
+
+
+@pytest.mark.parametrize(("change", "message"), [
+    ({"delivery_id": "D9"}, "must equal the folder name"),
+    ({"extracted_at": "2010-01-15T00:00:00"}, "with a zone"),
+    ({"extracted_at": "yesterday"}, "with a zone"),
+    ({"files": [{"path": "../x.csv", "table": "claims", "rows": 1, "sha256": "x"}]}, "inside the delivery folder"),
+    ({"files": [{"path": "claims.csv", "table": "Claims", "rows": 1, "sha256": "x"}]}, "needs a table name"),
+    ({"files": [{"path": "claims.csv", "table": "claims", "rows": 1, "sha256": "x"}] * 2}, "at most one per table"),
+    ({"files": []}, "needs files"),
+])
+def test_delivery_json_is_checked(inc_repo, change, message):
+    doc_path = inc_repo / "data" / "landing" / "inc" / "deliveries" / "D002" / "delivery.json"
+    doc_path.write_text(json.dumps({**json.loads(doc_path.read_text()), **change}))
+    with pytest.raises(bronze.BronzeError, match=message):
+        bronze.plan(bronze.load_config("inc"))
+
+
+def test_deliveries_replace_files_and_manifests(inc_repo):
+    config = inc_repo / "config" / "lakehouse" / "bronze.yaml"
+    config.write_text(DELIVERY_CONFIG + "    manifest: x.json\n", encoding="utf-8")
+    with pytest.raises(bronze.BronzeError, match="replace files, manifest and rowcounts"):
+        bronze.load_config("inc")
