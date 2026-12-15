@@ -151,6 +151,9 @@ def plan_deliveries(cfg: dict[str, Any]) -> list[SourceFile]:
                 raise BronzeError(f"{where}: file path {item.get('path')!r} must be inside the delivery folder")
             if not COLUMN_NAME.match(str(item.get("table", ""))) or not isinstance(item.get("rows"), int):
                 raise BronzeError(f"{where}: every file needs a table name (lower-case, digits, '_') and integer rows")
+            if item["rows"] < 1:
+                raise BronzeError(f"{where}: {item['path']} has no rows (leave a table without changes out of the "
+                                  "delivery)")
             tables.append(item["table"])
             files.append(SourceFile(item["table"], (path / rel).relative_to(landing).as_posix(), path / rel,
                                     item.get("sha256"), item["rows"], delivery_id=delivery_id,

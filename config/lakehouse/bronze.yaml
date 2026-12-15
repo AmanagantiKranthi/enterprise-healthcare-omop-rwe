@@ -75,6 +75,18 @@ sources:
       - {path: DE_0/DE1_0_2008_to_2010_Carrier_Claims_Sample_0B.csv, table: carrier_claims_b}
       - {path: DE_0/DE1_0_2008_to_2010_Prescription_Drug_Events_Sample_0.csv, table: prescription_drug_events}
 
+  # Incremental processing demo (TASK 04, ADR-011): deliveries made from the claims of a fixed set of Sample 1
+  # beneficiaries by `python3.11 -m omop_lakehouse.quality.incremental_demo make`; the reference source is one full
+  # delivery of the same original rows. Runbook: docs/runbooks/incremental_processing.md.
+  cms_inc_demo:
+    landing: data/landing/cms_inc_demo
+    deliveries: deliveries
+    csv: *cms_csv
+  cms_inc_demo_ref:
+    landing: data/landing/cms_inc_demo_ref
+    deliveries: deliveries
+    csv: *cms_csv
+
   # MIMIC-IV Clinical Database Demo on FHIR 2.1.0 (PhysioNet, ODbL-1.0): FHIR R4 bulk-data NDJSON, one resource per
   # line and one resourceType per file (checked on 2026-12-13: 30 files, every resource has an id, no duplicate id
   # within a file). Each line is kept as raw JSON text in resource_json, with resource_type, resource_id and

@@ -39,11 +39,14 @@ BASE_CONF = {
 
 # Delta Lake 3.3.2 (ADR-011), the version AWS Glue 5.1 ships: jars pinned in the image (env OMOP_DELTA_JARS, comma
 # separated). When set, every session can read and write Delta tables; Parquet reads and writes are unchanged.
-# The transaction log is replayed with 50 partitions by default; the project's tables have short logs.
+# The transaction log is replayed with 50 partitions by default; the project's tables have short logs. New tables keep
+# their log for ten years (default 30 days): the commit history records which Bronze batches were merged
+# (silver/incremental.py) and the Delta versions Silver snapshots name.
 DELTA_CONF = {
     "spark.sql.extensions": "io.delta.sql.DeltaSparkSessionExtension",
     "spark.sql.catalog.spark_catalog": "org.apache.spark.sql.delta.catalog.DeltaCatalog",
     "spark.databricks.delta.snapshotPartitions": "8",
+    "spark.databricks.delta.properties.defaults.logRetentionDuration": "interval 3650 days",
 }
 
 

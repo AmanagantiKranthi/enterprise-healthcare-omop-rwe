@@ -919,6 +919,24 @@ sources:
     max_quarantine_rate: 0.01
     tables: *cms_tables
 
+  # Incremental processing demo (TASK 04, ADR-011): the same contract; inpatient and outpatient claims are Delta
+  # tables merged by (clm_id, segment), the delivery's extracted_at deciding which version wins. The reference
+  # source loads the same original rows in full, for the comparison (quality/incremental_demo.py).
+  cms_inc_demo:
+    timestamp_format: "yyyyMMdd HH:mm:ss"
+    date_format: "yyyyMMdd"
+    max_quarantine_rate: 0.01
+    tables: *cms_tables
+    incremental:
+      inpatient_claims: {version_time: _extracted_at, business_date: clm_from_dt}
+      outpatient_claims: {version_time: _extracted_at, business_date: clm_from_dt}
+
+  cms_inc_demo_ref:
+    timestamp_format: "yyyyMMdd HH:mm:ss"
+    date_format: "yyyyMMdd"
+    max_quarantine_rate: 0.01
+    tables: *cms_tables
+
   # MIMIC-IV Clinical Database Demo on FHIR 2.1.0 (Week 8, FHIR R4 track): the same 100 patients as mimic_iv_demo.
   # Bronze holds each FHIR resource as raw JSON; the FHIR adapter (src/omop_lakehouse/silver/fhir.py) turns the
   # resources into text columns named like the MIMIC-IV tables, and the checks below run on them exactly as above.

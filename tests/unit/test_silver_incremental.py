@@ -112,8 +112,20 @@ def test_initial_full_load(spark, repo):
     assert (entry["format"], entry["version"], entry["bronze"]) == ("delta", 0, ["D1"])
     assert entry["validated_against"] == {"members": ctx.run_id}
     assert rows(spark, repo) == {"C1": 100.0, "C2": 200.0, "C3": 50.0}
-    history = incremental.history(spark, str(repo / "data" / "silver" / "claims" / "claims"))
+    path = str(repo / "data" / "silver" / "claims" / "claims")
+    history = incremental.history(spark, path)
     assert [(h["version"], h["metadata"]["bronze_run_id"]) for h in history] == [(0, "D1")]
+    properties = {r["key"]: r["value"] for r in spark.sql(f"SHOW TBLPROPERTIES delta.`{path}`").collect()}
+    assert properties["delta.logRetentionDuration"] == "interval 3650 days"
+
+
+def test_a_shortened_history_stops_the_merge(spark, repo, monkeypatch):
+    run(spark)
+    real = incremental.history
+    monkeypatch.setattr(incremental, "history", lambda s, p: real(s, p) and [
+        {**c, "version": c["version"] + 5} for c in real(s, p)])
+    with pytest.raises(incremental.IncrementalError, match="history starts at version 5, not 0"):
+        incremental.recorded_batches(spark, str(repo / "data" / "silver" / "claims" / "claims"))
 
 
 def test_second_incremental_load_merges_only_the_new_batch(spark, repo):
