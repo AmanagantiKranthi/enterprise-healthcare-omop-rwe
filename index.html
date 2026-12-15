@@ -240,8 +240,8 @@
       <div class="kpi" style="--c: var(--l-cdm)"><span class="n">63.0M</span><span class="t">rows in <code>cdm_synpuf</code>, 16 OMOP tables</span></div>
       <div class="kpi" style="--c: var(--l-silver)"><span class="n">40</span><span class="t">versioned source-to-target mapping specs</span></div>
       <div class="kpi" style="--c: var(--l-quality)"><span class="n">0</span><span class="t">rows differ when the ETL is restated in SQL</span></div>
-      <div class="kpi" style="--c: var(--series-2)"><span class="n">318</span><span class="t">automated tests passing, PostgreSQL and Delta included</span></div>
-      <div class="kpi" style="--c: var(--l-aws)"><span class="n">$2.67</span><span class="t">AWS cost to 13 Dec 2026; outputs equal to local</span></div>
+      <div class="kpi" style="--c: var(--series-2)"><span class="n">323</span><span class="t">tests passing in CI, PostgreSQL and Delta Lake included</span></div>
+      <div class="kpi" style="--c: var(--l-aws)"><span class="n">$2.96</span><span class="t">AWS cost to 15 Dec 2026 incl. tax; outputs equal to local</span></div>
     </div>
   </div>
 </header>
@@ -260,7 +260,7 @@
             <marker id="arr-aws" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#6a4ce2"/></marker>
           </defs>
           <rect x="6" y="8" width="1248" height="318" rx="12" fill="#f7f9fc" stroke="#dbe2ea"/>
-          <text class="lane" x="20" y="30">Local: Docker (PostgreSQL 16, Spark 3.5.6, OHDSI HADES, WebAPI and ATLAS), orchestrated by Dagster</text>
+          <text class="lane" x="20" y="30">Local: Docker (PostgreSQL 16, Spark 3.5.8, OHDSI HADES, WebAPI and ATLAS), orchestrated by Dagster</text>
 
           <g class="stage" data-stage="source" tabindex="0" role="button" aria-pressed="false" aria-label="Sources: filter the evidence table">
             <rect class="box" x="20" y="46" width="176" height="266" rx="10" fill="#fff" stroke="#5b6b8c" stroke-width="2"/>
@@ -360,7 +360,7 @@
           <g class="stage" data-stage="aws" tabindex="0" role="button" aria-pressed="false" aria-label="AWS: filter the evidence table">
             <rect class="box" x="6" y="342" width="1248" height="134" rx="12" fill="#f3f0fd" stroke="#6a4ce2" stroke-width="2" stroke-dasharray="7 5"/>
             <text class="lane" x="20" y="364" style="fill:#4b33b5">On AWS (ap-south-1): the same code, every output equal to the local build; all infrastructure in Terraform</text>
-            <g transform="translate(20,380)"><rect width="176" height="80" rx="8" fill="#fff" stroke="#6a4ce2"/><text x="14" y="25" class="ttl" style="font-size:13.5px">Governance</text><text x="14" y="45" class="sml">CloudTrail, alerts</text><text x="14" y="63" class="sml">USD 2.67 to 13 Dec</text></g>
+            <g transform="translate(20,380)"><rect width="176" height="80" rx="8" fill="#fff" stroke="#6a4ce2"/><text x="14" y="25" class="ttl" style="font-size:13.5px">Governance</text><text x="14" y="45" class="sml">CloudTrail, alerts</text><text x="14" y="63" class="sml">USD 2.96 to 15 Dec</text></g>
             <g transform="translate(226,380)"><rect width="396" height="80" rx="8" fill="#fff" stroke="#6a4ce2"/><text x="14" y="25" class="ttl" style="font-size:13.5px">Amazon S3 and KMS</text><text x="14" y="45" class="sml">6 private buckets, one per layer</text><text x="14" y="63" class="sml">Customer managed keys</text></g>
             <g transform="translate(652,380)"><rect width="190" height="80" rx="8" fill="#fff" stroke="#6a4ce2"/><text x="14" y="25" class="ttl" style="font-size:13.5px">AWS Glue 5.1 Flex</text><text x="14" y="45" class="sml">Silver and CDM jobs</text><text x="14" y="63" class="sml">Glue Data Catalog</text></g>
             <g transform="translate(872,380)"><rect width="372" height="80" rx="8" fill="#fff" stroke="#6a4ce2"/><text x="14" y="25" class="ttl" style="font-size:13.5px">Amazon Redshift Serverless</text><text x="14" y="45" class="sml">Gold warehouse: both CDMs, cohort, marts</text><text x="14" y="63" class="sml">Private, Data API only</text></g>
@@ -513,8 +513,9 @@
             <p>Findings H3, M1 and M2: Silver merges changes instead of only rebuilding.</p>
             <ul>
               <li>Silver snapshots: one consistent input for the CDM (e8f3463)</li>
-              <li>Delta Lake merge by key: corrections, late records, replays (7a5ee8a, 318 tests)</li>
-              <li>Next: demonstration on 1,000 SynPUF beneficiaries, ADR-011, runbook</li>
+              <li>Delta Lake merge by key: corrections, late records, replays (7a5ee8a); on GitHub through PR #4</li>
+              <li>ADR-011 accepted on 15 Dec</li>
+              <li>Next: a run on real claims (SynPUF) and a runbook</li>
             </ul>
             <span class="meta">14–15 Dec</span>
             <span class="st p state"></span>
@@ -529,7 +530,7 @@
       <h2 id="stack-h">Technology</h2>
       <p class="lead">Versions as pinned in the repository.</p>
       <div class="stackgrid">
-        <div class="panel cat" style="--c: var(--l-cdm)"><h3>Processing</h3><ul><li>Python 3.12 and 3.11</li><li>PySpark 3.5.6</li><li>Delta Lake 3.3.2</li><li>SQL</li><li>Java 17</li></ul></div>
+        <div class="panel cat" style="--c: var(--l-cdm)"><h3>Processing</h3><ul><li>Python 3.12 and 3.11</li><li>PySpark 3.5.8 (Glue: 3.5.6)</li><li>Delta Lake 3.3.2</li><li>SQL</li><li>Java 17</li></ul></div>
         <div class="panel cat" style="--c: var(--l-bronze)"><h3>Storage</h3><ul><li>PostgreSQL 16</li><li>Parquet</li><li>Amazon S3</li><li>Redshift Serverless</li></ul></div>
         <div class="panel cat" style="--c: var(--l-quality)"><h3>OHDSI</h3><ul><li>OMOP CDM 5.4</li><li>Athena</li><li>WhiteRabbit</li><li>Rabbit-in-a-Hat</li><li>Usagi</li><li>Achilles 1.7.2</li><li>DQD 2.9.1</li><li>WebAPI 2.15.2</li><li>ATLAS 2.15.0</li></ul></div>
         <div class="panel cat" style="--c: var(--l-aws)"><h3>Platform</h3><ul><li>Docker</li><li>Dagster 1.13</li><li>Terraform</li><li>AWS Glue 5.1</li><li>KMS</li><li>CloudTrail</li></ul></div>
@@ -571,6 +572,7 @@
             <li><a href="docs/adr/ADR-008-aws-deployment.md">ADR-008 AWS deployment</a></li>
             <li><a href="docs/adr/ADR-009-fhir-r4-track.md">ADR-009 FHIR R4 track</a></li>
             <li><a href="docs/adr/ADR-010-orchestration.md">ADR-010 Orchestration</a></li>
+            <li><a href="docs/adr/ADR-011-silver-snapshots-incremental-delta.md">ADR-011 Silver snapshots and Delta Lake</a></li>
             <li><a href="docs/adr/">All decision records</a></li>
           </ul>
         </div>
@@ -583,7 +585,7 @@
   <div class="wrap">
     <p>A portfolio project on open, de-identified and synthetic data: no PHI, and no HIPAA compliance claim. Built with
       an AI assistant (Claude); who decided, wrote and reviewed what is in <a href="docs/project_roles.md">project_roles.md</a>.</p>
-    <p>Figures from the README and <code>docs/evidence/</code> at commit 7a5ee8a (14 December 2026).</p>
+    <p>Figures from the README, the ADRs and <code>docs/evidence/</code> at commit f7b34b8 (15 December 2026).</p>
   </div>
 </footer>
 
@@ -602,7 +604,7 @@
     ["Bronze ingestion", "MIMIC 31/31 files, 1,398,500 rows; FHIR 30/30; claims 8/8; reruns skipped", "bronze", "y", "y", "y", "n", "docs/evidence/bronze_mimic_iv_demo.md"],
     ["Silver contract and quarantine", "MIMIC 10/10, FHIR 6/6, claims 8/8 PASS, 0 quarantined", "silver", "y", "y", "y", "y", "docs/evidence/silver_cms_desynpuf_sample1.md"],
     ["Silver snapshots (task 4)", "A run publishes all its tables or none; MIMIC 10/10 in one snapshot, read by the CDM build", "silver", "y", "y", "y", "n", "docs/evidence/silver_mimic_iv_demo.md"],
-    ["Incremental Delta tables (task 4)", "Merge by key, late and corrected records, replays; 318 tests pass; demonstration on claims in progress", "silver", "y", "y", "p", "n", "src/omop_lakehouse/silver/incremental.py"],
+    ["Incremental Delta tables (task 4)", "Merge by key, late and corrected records, replays; tested on synthetic change sets in CI; run on real claims in progress", "silver", "y", "y", "p", "n", "docs/adr/ADR-011-silver-snapshots-incremental-delta.md"],
     ["Mapping specs and vocabulary mapping", "12 MIMIC and 16 claims specs, every one tested; diagnoses 1.04% to concept 0", "cdm", "y", "y", "y", "n", "docs/evidence/mapping_specs_mimic_iv_demo.md"],
     ["cdm_mimic (EHR)", "12 tables; keys 23/23, foreign keys 156/156; on Glue 11/12 fingerprints equal (cdm_source names the commit)", "cdm", "y", "y", "y", "y", "docs/evidence/omop_cdm_mimic.md"],
     ["cdm_mimic_fhir (FHIR R4)", "12 tables from 12 delta specs; every gate PASS", "cdm", "y", "y", "y", "n", "docs/evidence/omop_cdm_mimic_fhir.md"],
@@ -614,9 +616,9 @@
     ["WebAPI and ATLAS", "Verify 9/9; sources MIMIC and SYNPUF", "gold", "y", "y", "y", "n", "docs/evidence/webapi_atlas.md"],
     ["Type 2 diabetes cohort as code", "MIMIC 29, SYNPUF 67,667; second SQL implementation: 0 differences; on Redshift 9/9 equal", "gold", "y", "y", "y", "y", "docs/evidence/cohort_t2dm_synpuf.md"],
     ["Gold RWE marts and reports", "6/6 consistency checks per source; on Redshift 81/81 aggregates equal to PostgreSQL", "gold", "y", "y", "y", "y", "docs/evidence/rwe_t2dm_synpuf.md"],
-    ["AWS foundation, alerts and reviews", "Terraform: KMS, 6 private buckets, CloudTrail; IAM Access Analyzer 0 findings; USD 2.67", "aws", "y", "y", "n", "y", "docs/evidence/aws_foundation.md"],
+    ["AWS foundation, alerts and reviews", "Terraform: KMS, 6 private buckets, CloudTrail; IAM Access Analyzer 0 findings; USD 2.96 to 15 Dec", "aws", "y", "y", "n", "y", "docs/evidence/aws_foundation.md"],
     ["Orchestration (Dagster)", "29 tests; full MIMIC run with Docker stopped, then restarted from the failed step", "eng", "y", "y", "y", "n", "docs/evidence/orchestration_failure_recovery.md"],
-    ["CI and code quality", "ruff, mypy, pip-audit, tests with PostgreSQL and Delta, coverage floors, Terraform, image build", "eng", "y", "y", "y", "n", "docs/runbooks/ci_local_checks.md"],
+    ["CI and code quality", "323 tests with PostgreSQL and Delta Lake; package coverage 93.16% (floor 93%); ruff, mypy, pip-audit, Terraform, image build", "eng", "y", "y", "y", "n", "docs/runbooks/ci_local_checks.md"],
   ];
   const COLS = ["Implemented", "Tested", "Run locally", "On AWS"];
   const WORD = { y: "Done", p: "In progress", n: "Not done" };
