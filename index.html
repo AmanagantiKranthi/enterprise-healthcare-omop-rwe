@@ -240,7 +240,7 @@
       <div class="kpi" style="--c: var(--l-cdm)"><span class="n">63.0M</span><span class="t">rows in <code>cdm_synpuf</code>, 16 OMOP tables</span></div>
       <div class="kpi" style="--c: var(--l-silver)"><span class="n">40</span><span class="t">versioned source-to-target mapping specs</span></div>
       <div class="kpi" style="--c: var(--l-quality)"><span class="n">0</span><span class="t">rows differ when the ETL is restated in SQL</span></div>
-      <div class="kpi" style="--c: var(--series-2)"><span class="n">323</span><span class="t">tests passing in CI, PostgreSQL and Delta Lake included</span></div>
+      <div class="kpi" style="--c: var(--series-2)"><span class="n">329</span><span class="t">tests passing in CI, PostgreSQL and Delta Lake included</span></div>
       <div class="kpi" style="--c: var(--l-aws)"><span class="n">$2.96</span><span class="t">AWS spend for the whole deployment, month to 15 Dec, incl. tax</span></div>
     </div>
   </div>
@@ -620,7 +620,7 @@
     ["AWS foundation, alerts and reviews", "Terraform: KMS, 6 private buckets, CloudTrail; IAM Access Analyzer 0 findings; USD 2.96 to 15 Dec", "aws", "y", "y", "n", "y", "docs/evidence/aws_foundation.md"],
     ["AWS teardown", "15 Dec: terraform destroy removed 69 resources; no bucket, workgroup or KMS alias left; evidence kept", "aws", "y", "n", "n", "y", "docs/runbooks/aws_teardown.md"],
     ["Orchestration (Dagster)", "29 tests; full MIMIC run with Docker stopped, then restarted from the failed step", "eng", "y", "y", "y", "n", "docs/evidence/orchestration_failure_recovery.md"],
-    ["CI and code quality", "323 tests with PostgreSQL and Delta Lake; package coverage 93.16% (floor 93%); ruff, mypy, pip-audit, Terraform, image build", "eng", "y", "y", "y", "n", "docs/runbooks/ci_local_checks.md"],
+    ["CI and code quality", "329 tests with PostgreSQL and Delta Lake; package coverage 93.33% (floor 93%); ruff, mypy, pip-audit, Terraform, image build", "eng", "y", "y", "y", "n", "docs/runbooks/ci_local_checks.md"],
   ];
   const COLS = ["Implemented", "Tested", "Run locally", "On AWS"];
   const WORD = { y: "Done", p: "In progress", n: "Not done" };
