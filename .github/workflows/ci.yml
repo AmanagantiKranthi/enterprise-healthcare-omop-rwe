@@ -1,6 +1,7 @@
 # CI on every push to main and every pull request: four independent jobs; any failing step fails the workflow.
 # Every step has a local equivalent in docs/runbooks/ci_local_checks.md.
-# Same versions as the local Spark container and AWS Glue 5.1: Python 3.11, Java 17, PySpark 3.5.6.
+# Same versions as the local Spark container: Python 3.11, Java 17, PySpark 3.5.8 (AWS Glue 5.1 runs Spark 3.5.6; the
+# image takes the 3.5.8 patch release for GHSA-9437-39hj-3c93, see ADR-003, update 2026-12-15).
 # No real data, vocabulary or credentials: the tests use small synthetic fixtures, and the PostgreSQL service is a
 # throwaway database that exists only for the length of the job.
 name: ci
@@ -43,14 +44,10 @@ jobs:
       - name: Type check (mypy, settings and module baseline in pyproject.toml)
         run: mypy
 
-      - name: Dependency audit (pip-audit on the three pinned requirement files)
-        # Ignored on purpose, and nothing else: PYSEC-2026-3966 (CVE-2026-32773), cross-site scripting in the Spark
-        # History Server, fixed in pyspark 3.5.8. pyspark stays at 3.5.6 to match AWS Glue 5.1; the project never runs
-        # the History Server and sets spark.ui.enabled=false (common/spark.py). Review when the Glue runtime changes.
+      - name: Dependency audit (pip-audit on the three pinned requirement files, no ignored advisories)
         run: >-
           pip-audit --progress-spinner off
           -r requirements.txt -r requirements-dev.txt -r docker/spark/requirements-spark.txt
-          --ignore-vuln PYSEC-2026-3966
 
   tests:
     name: Unit and PostgreSQL integration tests, coverage
@@ -129,7 +126,7 @@ jobs:
 
       - name: Coverage gates (floors from the measured baseline, docs/runbooks/ci_local_checks.md)
         run: |
-          coverage report --include="src/omop_lakehouse/*" --precision=2 --fail-under=88
+          coverage report --include="src/omop_lakehouse/*" --precision=2 --fail-under=93
           coverage report --include="scripts/*" --precision=2 --fail-under=22 --format=total
           coverage xml -o reports/coverage.xml
 
@@ -179,11 +176,11 @@ jobs:
       - name: Build the Spark image (base images by digest, pgJDBC and Delta Lake jars by SHA-256)
         run: docker build -f docker/spark/Dockerfile -t omop-spark:ci .
 
-      - name: Check the image (Python 3.11, PySpark 3.5.6, Java 17, the JDBC and Delta Lake jars)
+      - name: Check the image (Python 3.11, PySpark 3.5.8, Java 17, the JDBC and Delta Lake jars)
         run: |
           docker run --rm omop-spark:ci python3.11 -c "import os, sys, pyspark; \
           assert sys.version_info[:2] == (3, 11), sys.version; \
-          assert pyspark.__version__ == '3.5.6', pyspark.__version__; \
+          assert pyspark.__version__ == '3.5.8', pyspark.__version__; \
           assert os.path.isfile(os.environ['OMOP_JDBC_JAR']); \
           assert all(os.path.isfile(j) for j in os.environ['OMOP_DELTA_JARS'].split(',')); \
           print('python', sys.version.split()[0], 'pyspark', pyspark.__version__, os.environ['OMOP_JDBC_JAR'])"

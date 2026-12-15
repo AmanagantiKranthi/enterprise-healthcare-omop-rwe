@@ -1,9 +1,7 @@
 # ADR-005: OHDSI WebAPI and ATLAS on the project database
 
 - Status: Accepted (2026-12-04)
-- Decided by: Claude (AI assistant), under the project owner's blanket approval for Milestone 5; no item-by-item
-  owner review recorded
-- Author and implementer: Claude (AI assistant); roles per milestone in `docs/project_roles.md`
+- Roles: see `docs/project_roles.md`
 
 ## Context
 

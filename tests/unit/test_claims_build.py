@@ -190,3 +190,55 @@ def test_key_maps_keep_ids_across_runs(spark, repo):
     assert after["0000NEW000000004"] == max(before.values()) + 1   # a new key gets the next ID, though it sorts first
     assert {r["visit_start_date"]: r["visit_occurrence_id"] for r in second["visit_occurrence"].collect()
             } == visits_before
+
+
+@pytest.fixture
+def no_stop(spark, monkeypatch):
+    """main() stops its Spark session; keep the shared test session alive. The temporary repository has no .git,
+    so the commit comes from OMOP_GIT_COMMIT, as on AWS Glue (decision CS-2 needs one)."""
+    monkeypatch.setattr(claims_build, "get_spark", lambda *args, **kwargs: spark)
+    monkeypatch.setattr(type(spark), "stop", lambda self: None)
+    monkeypatch.setenv("OMOP_GIT_COMMIT", "0123456789abcdef0123456789abcdef01234567")
+    return spark
+
+
+MAIN_ARGS = ["--source", SOURCE, "--schema", "cdm_synpuf_test", "--skip-database"]
+
+
+def test_main_writes_evidence_and_a_run_manifest(no_stop, repo, capsys):
+    assert claims_build.main(MAIN_ARGS) == 0
+    evidence = (repo / "docs" / "evidence" / "omop_cdm_synpuf_test.md").read_text(encoding="utf-8")
+    assert "| Status | **PASS**" in evidence
+    assert "| person | 3 | - |" in evidence                     # Parquet rows; no PostgreSQL load (--skip-database)
+    for section in ("## Gates", "## Claims and visits", "## Codes and domains", "## Concept coverage"):
+        assert section in evidence
+    assert "FAIL" not in evidence.split("## Gates")[1].split("##")[0]
+    manifests = sorted((repo / "data" / "_runs").glob("*.manifest.json"))
+    assert len(manifests) == 1 and json.loads(manifests[0].read_text())["status"] == "succeeded"
+    assert "git HEAD at run time `0123456789ab`" in evidence
+    assert capsys.readouterr().out.strip().splitlines()[-1].startswith("PASS. Evidence -> docs/evidence/")
+
+
+def test_a_failed_gate_publishes_nothing_and_main_returns_1(no_stop, repo, monkeypatch, capsys):
+    monkeypatch.setattr(claims_build, "gates", lambda *args, **kwargs: [
+        {"check": "forced failure", "table": "person", "value": 1, "ok": False}])
+    assert claims_build.main(MAIN_ARGS) == 1
+    evidence = (repo / "docs" / "evidence" / "omop_cdm_synpuf_test.md").read_text(encoding="utf-8")
+    assert "| Status | **FAIL** — 1 gate(s) failed; nothing published |" in evidence
+    assert "| forced failure | person | 1 | FAIL |" in evidence
+    assert not (repo / "data" / "omop" / "cdm_synpuf_test" / "person").exists()   # nothing published
+    manifest = next((repo / "data" / "_runs").glob("*.manifest.json"))
+    assert json.loads(manifest.read_text())["status"] == "failed"
+    assert "FAIL  gate  person" in capsys.readouterr().out
+
+
+def test_an_unexpected_error_is_reported_as_fail(no_stop, repo, monkeypatch):
+    def broken(*args, **kwargs):
+        raise RuntimeError("disk full\nsecond line not shown")
+
+    monkeypatch.setattr(claims_build, "gates", broken)
+    assert claims_build.main(MAIN_ARGS) == 1
+    evidence = (repo / "docs" / "evidence" / "omop_cdm_synpuf_test.md").read_text(encoding="utf-8")
+    assert "| Status | **FAIL** — RuntimeError: disk full |" in evidence
+    manifest = next((repo / "data" / "_runs").glob("*.manifest.json"))
+    assert json.loads(manifest.read_text())["status"] == "failed"

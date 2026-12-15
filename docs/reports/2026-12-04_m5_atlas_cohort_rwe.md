@@ -3,7 +3,7 @@
 | Item | Value |
 | --- | --- |
 | Period | 2026-12-04, Phase B (Milestone 5; called Week 5 in older documents) |
-| Roles | Claude (AI assistant) wrote the code and documents and made the ADR-005 and ADR-006 decisions under the project owner's blanket approval of 2026-12-04, working on the owner's machine through remote access he granted; no item-by-item owner review is recorded. The owner accepted the ATLAS licence dialog himself (B-7). See `docs/project_roles.md` |
+| Roles | See `docs/project_roles.md` |
 | Repository | `enterprise-healthcare-omop-rwe`, branch `main` |
 | Commits | `104d7c3`, `3aa5fff`, `1eb492b`, `548c07d`, plus the commit that adds this report (Task 4) |
 | Status | Tasks 1–4 complete. Everything ran on the local Docker stack (PostgreSQL 16, WebAPI, ATLAS, Spark container) on the project machine. Nothing is deployed on AWS. |

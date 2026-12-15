@@ -1,5 +1,5 @@
 # Local Spark runtime pinned to the AWS Glue 5.1 versions:
-#   Python 3.11, Spark 3.5.6, Java 17 (Glue 5.1 release notes).
+#   Python 3.11, Spark 3.5 (PySpark 3.5.8; Glue 5.1 runs 3.5.6, see ADR-003), Java 17 (Glue 5.1 release notes).
 # Nothing Spark-related is installed on the Windows host.
 #
 # Build (repository root):

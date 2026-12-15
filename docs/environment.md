@@ -9,7 +9,7 @@ Inventory verified on 2026-12-02 with read-only PowerShell commands (Week 1, Ste
 | Python (PATH default) | 3.15.0 at `C:\Python315` | Not used by this project; PATH left unchanged |
 | Python (project) | 3.12.10 via `py -3.12` | Project virtual environment `.venv` (verified 3.12.10) |
 | Java | Temurin JDK 21.0.9; machine `JAVA_HOME` = JDK 21 | Kept for Synthea / WhiteRabbit / Usagi. Spark uses Java 17 inside the `omop-spark` image only (ADR-003) |
-| PySpark / Spark | Not installed on Windows (no package in 3.12 or 3.15; no `SPARK_HOME`) | PySpark 3.5.6 on Python 3.11 in the `omop-spark` Docker image (ADR-003) |
+| PySpark / Spark | Not installed on Windows (no package in 3.12 or 3.15; no `SPARK_HOME`) | PySpark 3.5.8 on Python 3.11 in the `omop-spark` Docker image (ADR-003; 3.5.6 until 2026-12-15) |
 | Docker | Engine 29.8.2, linux/amd64; Compose v5.5 | Used for PostgreSQL and Broadsea |
 | WSL | 3.0.5.0, kernel 6.18; `docker-desktop` on WSL 2 | No change |
 | Docker resources | 16 CPUs, 15.6 GiB memory; data on C: (30 GB used) | Stop unrelated stacks before running Broadsea |

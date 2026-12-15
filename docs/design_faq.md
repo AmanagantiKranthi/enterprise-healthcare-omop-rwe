@@ -8,9 +8,7 @@ Every number here is in a committed evidence file under `docs/evidence/`; the ev
 
 - A **portfolio project** on open (MIMIC-IV Demo, ODbL), synthetic (CMS DE-SynPUF, Synthea) and reference (Eunomia)
   data. It is not production work and handled no PHI.
-- Built with an AI assistant: Claude wrote most of the code, configuration and documentation and proposed most design
-  decisions; the project owner set the scope, approved plans and handled the accounts. Who decided, wrote and reviewed
-  what, milestone by milestone, is recorded in `docs/project_roles.md`.
+- Roles: who decided, wrote and reviewed what, milestone by milestone, is recorded in `docs/project_roles.md`.
 - The README evidence table separates what was **implemented, tested, run locally and deployed on AWS**, column by
   column. The AWS stack runs in a personal account and is removed at the end of the project
   (`docs/runbooks/aws_teardown.md`); the evidence stays.
@@ -80,7 +78,7 @@ Every number here is in a committed evidence file under `docs/evidence/`; the ev
 
 | Question | Answer |
 | --- | --- |
-| Why Glue 5.1 and not 6.0? | 5.1 is the runtime of the local image (Spark 3.5.6, Python 3.11), so the tested code is the deployed code; Glue 6 means Spark 4 and needs its own tests first. Flex is cheaper for batch (USD 0.29 vs 0.44 per DPU-hour in Mumbai). |
+| Why Glue 5.1 and not 6.0? | 5.1 is the runtime line of the local image (Spark 3.5, Python 3.11; the image takes the 3.5.8 security patch, Glue runs 3.5.6), so the tested code is the deployed code; Glue 6 means Spark 4 and needs its own tests first. Flex is cheaper for batch (USD 0.29 vs 0.44 per DPU-hour in Mumbai). |
 | S3 has no rename — how is publishing atomic? | Each run writes `<table>/run=<id>/`; publishing writes one small `_current.json` pointer (a single PUT); readers follow it; the previous run stays for rollback (AW-12). |
 | How is Redshift loaded? | Official OHDSI Redshift DDL; `COPY ... FORMAT AS PARQUET` through a manifest of the published run's files; vocabulary from the Athena files as gzip parts through a manifest (82 million rows in 14 s); FLOAT columns through a NUMERIC(38,10) staging table because the Parquet keeps decimals. |
 | How is Redshift shown to be right? | Row counts per table = local PostgreSQL; the cohort and the mart compared column by column with aggregates that also catch values moved between rows (sum of person_id × value): 9/9 and 81/81. |

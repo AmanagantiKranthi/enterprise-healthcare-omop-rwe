@@ -53,7 +53,7 @@ services:
     build:
       context: ..
       dockerfile: docker/spark/Dockerfile
-    image: omop-spark:3.5.6-py3.11
+    image: omop-spark:3.5.8-py3.11
     working_dir: /workspace
     # Database credentials for Spark JDBC come from ../.env (never from Git).
     env_file:

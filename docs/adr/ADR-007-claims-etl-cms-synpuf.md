@@ -2,9 +2,7 @@
 
 - Status: Accepted (2026-12-04); CV-3 revised 2026-12-05 (found while writing the SQL reconciliation, see
   Consequences); CO-1 revised 2026-12-05 (found by the DataQualityDashboard run, see Consequences)
-- Decided by: Claude (AI assistant), under the project owner's blanket approval for Milestone 6; no item-by-item
-  owner review recorded. CPT-4 (C-4) is left to the owner
-- Author and implementer: Claude (AI assistant); roles per milestone in `docs/project_roles.md`
+- Roles: see `docs/project_roles.md`
 - References (pinned): OHDSI ETL-CMS @ `30dc50907993d65e376609ceb692a3e12921d88a` — design document
   `RabbitInAHat/CDMv5_CMS_MDCR_ETL.docx` (the "ETL document" below) and the Python ETL
   `python_etl/CMS_SynPuf_ETL_CDM_v5.py`; OMOP CDM 5.4 DDL (ADR-001); vocabulary bundle `athena_v20260829_onc`.
