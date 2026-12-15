@@ -13,7 +13,7 @@ settings (Windows PowerShell, repository root, Docker Desktop running).
 | `tests` | all tests in `tests/unit`, including the 2 PostgreSQL integration tests, on a PostgreSQL 16 service, and the 10 Delta Lake tests (incremental Silver, ADR-011) with the Delta Lake 3.3.2 jars, downloaded and checked against the SHA-256 of `docker/spark/Dockerfile` | `OMOP_TEST_PG=1`, marker `postgres`; `OMOP_DELTA_JARS`, marker `delta` | any test fails; a `postgres` test without `OMOP_TEST_PG=1`, or a `delta` test without `OMOP_DELTA_JARS`, is an error in CI (`tests/conftest.py`) |
 | `tests` | line coverage | `[tool.coverage.run]`; two floors | package below 93%, scripts below 22% |
 | `terraform` | `terraform fmt -check`, `terraform validate` (Terraform 1.17.2) | no backend, no AWS credentials, providers from `.terraform.lock.hcl` | formatting differs or the configuration is invalid |
-| `docker` | Spark image build (pgJDBC and Delta Lake jars pinned by SHA-256), version checks, spec tests and mypy inside the image; HADES Dockerfile build checks | `docker/spark/Dockerfile`, `docker/hades/Dockerfile` | the build or a check fails |
+| `docker` | Spark image build (pgJDBC and Delta Lake jars pinned by SHA-256; up to 3 attempts in CI, because Maven Central has answered runners with other content than the jar), version checks, spec tests and mypy inside the image; HADES Dockerfile build checks | `docker/spark/Dockerfile`, `docker/hades/Dockerfile` | the build or a check fails |
 
 ## Gates and why they have these values
 

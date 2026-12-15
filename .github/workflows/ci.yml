@@ -116,8 +116,8 @@ jobs:
           base=https://repo1.maven.org/maven2/io/delta
           core="$RUNNER_TEMP/delta-spark_2.12-3.3.2.jar"
           storage="$RUNNER_TEMP/delta-storage-3.3.2.jar"
-          curl -fsSL -o "$core" "$base/delta-spark_2.12/3.3.2/delta-spark_2.12-3.3.2.jar"
-          curl -fsSL -o "$storage" "$base/delta-storage/3.3.2/delta-storage-3.3.2.jar"
+          curl -fsSL --retry 3 --retry-all-errors -o "$core" "$base/delta-spark_2.12/3.3.2/delta-spark_2.12-3.3.2.jar"
+          curl -fsSL --retry 3 --retry-all-errors -o "$storage" "$base/delta-storage/3.3.2/delta-storage-3.3.2.jar"
           printf '%s  %s\n' 4e92085d5d794cf949c50bb665b91384857cad58680c2d0bfc9c7ad353e98e85 "$core" c096975a2ca97ccc9b4005aa5cce16c9ac3903139d340da6665b66ace67d7c36 "$storage" | sha256sum -c -
           echo "OMOP_DELTA_JARS=$core,$storage" >> "$GITHUB_ENV"
 
@@ -174,7 +174,14 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Build the Spark image (base images by digest, pgJDBC and Delta Lake jars by SHA-256)
-        run: docker build -f docker/spark/Dockerfile -t omop-spark:ci .
+        # Maven Central has answered runners with other content than the jar (both Delta jars: the same wrong
+        # SHA-256), which the pins stop ("digest mismatch"). The pins make a retry safe: 3 attempts, 30 s and 60 s apart.
+        run: |
+          for attempt in 1 2 3; do
+            docker build -f docker/spark/Dockerfile -t omop-spark:ci . && exit 0
+            [ "$attempt" -lt 3 ] && echo "build failed (attempt $attempt), retrying" && sleep $((attempt * 30))
+          done
+          exit 1
 
       - name: Check the image (Python 3.11, PySpark 3.5.8, Java 17, the JDBC and Delta Lake jars)
         run: |
