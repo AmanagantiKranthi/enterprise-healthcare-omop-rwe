@@ -486,6 +486,7 @@ def test_a_failed_delivery_holds_the_later_deliveries_of_its_table(spark, inc_re
     ({"files": [{"path": "claims.csv", "table": "Claims", "rows": 1, "sha256": "x"}]}, "needs a table name"),
     ({"files": [{"path": "claims.csv", "table": "claims", "rows": 1, "sha256": "x"}] * 2}, "at most one per table"),
     ({"files": []}, "needs files"),
+    ({"files": [{"path": "claims.csv", "table": "claims", "rows": 0, "sha256": "x"}]}, "has no rows"),
 ])
 def test_delivery_json_is_checked(inc_repo, change, message):
     doc_path = inc_repo / "data" / "landing" / "inc" / "deliveries" / "D002" / "delivery.json"

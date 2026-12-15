@@ -457,7 +457,8 @@ def write_evidence(schema: str, run: RunContext, result: dict[str, Any]) -> Path
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Build the claims CDM (CMS DE-SynPUF) from Silver.")
-    parser.add_argument("--source", required=True, help="Silver source: cms_desynpuf_sample1 or etl_cms_de0")
+    parser.add_argument("--source", required=True, help="Silver source with the CMS layout: cms_desynpuf_sample1, "
+                        "etl_cms_de0, cms_inc_demo or cms_inc_demo_ref")
     parser.add_argument("--schema", help="output schema (default: the specs' target, cdm_synpuf)")
     parser.add_argument("--skip-database", action="store_true", help="write Parquet only, do not load PostgreSQL")
     add_snapshot_options(parser)

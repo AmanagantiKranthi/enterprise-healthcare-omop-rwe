@@ -82,7 +82,14 @@ def version(spark: SparkSession, path: str) -> int | None:
 
 
 def recorded_batches(spark: SparkSession, path: str) -> set[str]:
-    return {c["metadata"]["bronze_run_id"] for c in history(spark, path) if c["metadata"].get("bronze_run_id")}
+    """The Bronze batches a table's history records. The whole history is needed: Delta drops log entries older than
+    delta.logRetentionDuration when it writes a checkpoint (common/spark.py sets ten years for new tables), and a
+    batch missing from a shortened history would be merged again."""
+    commits = history(spark, path)
+    if commits and commits[0]["version"] != 0:
+        raise IncrementalError(f"{path}: the Delta history starts at version {commits[0]['version']}, not 0 (log "
+                               "entries expired), so the merged batches cannot be told apart from new ones")
+    return {c["metadata"]["bronze_run_id"] for c in commits if c["metadata"].get("bronze_run_id")}
 
 
 def read_version(spark: SparkSession, path: str, at: int) -> DataFrame:
