@@ -115,7 +115,7 @@ jobs:
 
       - name: Coverage gates (floors from the measured baseline, docs/runbooks/ci_local_checks.md)
         run: |
-          coverage report --include="src/omop_lakehouse/*" --precision=2 --fail-under=88
+          coverage report --include="src/omop_lakehouse/*" --precision=2 --fail-under=93
           coverage report --include="scripts/*" --precision=2 --fail-under=22 --format=total
           coverage xml -o reports/coverage.xml
 
