@@ -1,6 +1,6 @@
 """Incremental Silver (audit H3, ADR-011): Bronze change sets merged into Delta tables by business key.
 
-The acceptance scenarios of TASK 04 on small synthetic claims: initial full load, second incremental load, duplicate
+The acceptance scenarios of ADR-011 on small synthetic claims: initial full load, second incremental load, duplicate
 replay, corrected record, late-arriving record (and an older version arriving late), failed run and recovery,
 snapshot mismatch rejection, and the equivalence of the incremental result with a full load of the surviving rows.
 """
